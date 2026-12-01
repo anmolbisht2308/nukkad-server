@@ -4,3 +4,4 @@ dist
 uploads/
 .DS_Store
 deploy/.env.deploy
+deploy/*.local

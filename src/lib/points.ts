@@ -11,6 +11,7 @@ export const POINTS = {
   rsvp: 5,
   tournament: 25,
   open_game: 10,
+  review: 10,
 } as const;
 
 export const tierFor = (points: number) =>

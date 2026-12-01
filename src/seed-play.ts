@@ -14,14 +14,14 @@ export async function seedPlay({ merchantId, userIds }: { merchantId: Types.Obje
       tagline: "FIFA-grade turf for 5s and 7s", description: "Two floodlit football turfs with changing rooms, drinking water and a small café. Bring your squad or join an open game.",
       tags: ["football", "turf", "5-a-side"], emoji: "⚽", theme: { from: "#2B9348", to: "#004B23" }, priceLevel: 2, hours: "6 AM – 12 AM",
       location: pt(79.4572, 28.3866), owner: merchantId, verified: true, opening: { status: "open", date: new Date(Date.now() - 90 * 86_400_000) },
-      followersCount: 512, rating: { avg: 4.6, count: 143 },
+      followersCount: 512,
     },
     {
       slug: "shuttle-house", name: "Shuttle House", kind: "sports_venue", area: "Rajendra Nagar", address: "Rajendra Nagar, Bareilly",
       tagline: "Wooden-floor badminton, AC hall", description: "Three wooden badminton courts in an air-conditioned hall, with racket rental and evening coaching.",
       tags: ["badminton", "indoor", "AC"], emoji: "🏸", theme: { from: "#7209B7", to: "#3A0CA3" }, priceLevel: 2, hours: "6 AM – 11 PM",
       location: pt(79.4426, 28.3751), owner: merchantId, verified: true, opening: { status: "open", date: new Date(Date.now() - 200 * 86_400_000) },
-      followersCount: 276, rating: { avg: 4.5, count: 88 },
+      followersCount: 276,
     },
   ]);
 

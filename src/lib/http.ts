@@ -3,7 +3,8 @@ import { ZodError, type ZodType } from "zod";
 import mongoose from "mongoose";
 
 export class HttpError extends Error {
-  constructor(public status: number, message: string) {
+  /** `code` is a stable machine-readable reason the web app can branch on (e.g. "pin_required"). */
+  constructor(public status: number, message: string, public code?: string) {
     super(message);
   }
 }
@@ -26,7 +27,7 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     return;
   }
   if (err instanceof HttpError) {
-    res.status(err.status).json({ error: err.message });
+    res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
     return;
   }
   if (err instanceof mongoose.Error.CastError) {

@@ -15,6 +15,7 @@ import play from "./routes/play.js";
 import venue from "./routes/venue.js";
 import host from "./routes/host.js";
 import social from "./routes/social.js";
+import admin from "./routes/admin.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -45,6 +46,7 @@ app.use("/api/auth", auth);
 app.use("/api/merchant", merchant);
 app.use("/api/play", play); // Phase 2: venues, slots, bookings, open games
 app.use("/api/venue", venue); // Phase 2: venue-owner calendar & courts
+app.use("/api/admin", admin); // listing approvals
 app.use("/api/host", host); // Phase 3: tournaments, fixtures, scores, event stalls
 app.use("/api", social); // notifications, points, creators, cities, uploads
 app.use("/api", pub);

@@ -18,6 +18,9 @@ const userSchema = new Schema(
     points: { type: Number, default: 0 },
     city: { type: String, default: "bareilly" },
     follows: [{ type: Schema.Types.ObjectId, ref: "Business" }],
+    // Business and staff accounts add a PIN on top of the login code (scrypt "salt:hash"), so knowing
+    // the phone number alone is never enough to get into a shop's or an admin's account.
+    pinHash: { type: String, select: false },
   },
   { timestamps: true }
 );
@@ -56,6 +59,9 @@ const businessSchema = new Schema(
     hours: String,
     owner: { type: Schema.Types.ObjectId, ref: "User", index: true },
     verified: { type: Boolean, default: false },
+    // Self-listed businesses wait for a Nukkad admin. Listings made before this field existed have none and count as live.
+    status: { type: String, enum: ["pending", "live", "rejected"], default: "live", index: true },
+    reviewNote: String, // why a listing was sent back
     opening: {
       status: { type: String, enum: ["coming_soon", "open"], default: "open" },
       date: Date,
@@ -81,6 +87,23 @@ businessSchema.index({ location: "2dsphere" });
 businessSchema.index({ name: "text", tagline: "text", tags: "text", area: "text" });
 export type BusinessDoc = InferSchemaType<typeof businessSchema> & { _id: Types.ObjectId };
 export const Business = mongoose.model("Business", businessSchema);
+/** Filter for businesses anyone may see. */
+export const PUBLIC_BIZ = { status: { $nin: ["pending", "rejected"] } } as const;
+
+/* ---------------- Review (only from people who actually visited) ---------------- */
+const reviewSchema = new Schema(
+  {
+    business: { type: Schema.Types.ObjectId, ref: "Business", required: true, index: true },
+    user: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    rating: { type: Number, required: true, min: 1, max: 5 },
+    text: { type: String, trim: true, maxlength: 400 },
+    visit: { type: String, enum: ["coupon", "booking"], required: true }, // the proof that they were there
+    reply: { text: { type: String, trim: true, maxlength: 300 }, at: Date }, // the owner's answer
+  },
+  { timestamps: true }
+);
+reviewSchema.index({ business: 1, user: 1 }, { unique: true });
+export const Review = mongoose.model("Review", reviewSchema);
 
 /* ---------------- Deal ---------------- */
 const dealSchema = new Schema(

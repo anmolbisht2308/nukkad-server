@@ -18,15 +18,16 @@ npm run dev       # http://localhost:4000
 ```
 
 Dev mode: OTPs are returned in the API response (no SMS) and payments are simulated (no Razorpay keys).
-Demo logins: merchant `9999999999` · organiser `9888888888` · admin `9000000001` · creator `9820000001`.
+Demo logins: merchant `9999999999` · organiser `9888888888` · admin `9000000001` · creator `9820000001`. Business and staff accounts also need a PIN after the code; the seed gives them `2580`.
 
 ## API
 
 | Mount | What |
 |---|---|
-| `/api/auth` | Phone OTP request / verify, `me` |
-| `/api` (public) | City feed, stats, businesses, follow / notify, deal claims, events, RSVP, waitlist |
-| `/api/merchant` | Business management, go live, deals, redeem codes, stats, cover photo upload |
+| `/api/auth` | Phone OTP request / verify (+ PIN for business and staff accounts), set PIN, `me` |
+| `/api` (public) | City feed, stats, businesses, list your business (`POST /businesses`, waits for approval), verified-visit reviews, follow / notify, deal claims, events, RSVP, sitemap data, waitlist |
+| `/api/merchant` | Business management, edit listing, go live, deals, redeem codes, stats, cover photo upload, review replies |
+| `/api/admin` | Approve or send back self-listed businesses, remove abusive reviews |
 | `/api/play` | Venues, courts, slot availability, bookings (unique slot lock prevents double booking), split payments, open games |
 | `/api/venue` | Venue owner calendar: walk-ins, blocks, played / no-show, revenue, pricing |
 | `/api/host` | Tournaments (knockout + league), fixtures, scores, event stall grids |
@@ -43,6 +44,12 @@ PROJECT_ID=your-project-id MONGO_URI='mongodb+srv://user:pass@cluster.mongodb.ne
 ```
 
 It enables the APIs, creates a runtime service account, stores `MONGO_URI` / `JWT_SECRET` / `JOBS_SECRET` in Secret Manager, creates a public photo bucket, builds this Dockerfile with Cloud Build, deploys to Cloud Run in Mumbai (`asia-south1`), and schedules the jobs. Re-run it to redeploy. Once the frontend is live, re-run with `WEB_ORIGIN=https://your-frontend-url` so the browser may call the API.
+
+After the December 2026 release (PINs), run once against production so existing business/staff accounts get a PIN (written to the git-ignored `deploy/staff-pins.local`) and ratings are recomputed from real reviews:
+
+```bash
+set -a; . deploy/.env.deploy; set +a; npx tsx src/scripts/secure-staff.ts
+```
 
 To load demo data into Atlas: `MONGO_URI='mongodb+srv://…' npx tsx src/seed.ts` (wipes that database).
 

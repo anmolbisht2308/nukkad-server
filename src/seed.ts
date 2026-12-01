@@ -1,6 +1,7 @@
 /* Demo data for Bareilly. All businesses are fictional; areas and coordinates are approximate.
    Run: npm run seed  (wipes and refills the database) */
 import mongoose from "mongoose";
+import { hashPin } from "./lib/pin.js";
 import { config } from "./config.js";
 import { Business, Claim, Deal, Event, Otp, User, Waitlist } from "./models/index.js";
 import { seedPlay } from "./seed-play.js";
@@ -45,9 +46,11 @@ const todayAt = (h: number, m = 0) => {
 await mongoose.connect(config.mongoUri);
 await mongoose.connection.dropDatabase();
 
-const merchant = await User.create({ phone: "9999999999", name: "Demo Merchant", role: "merchant" });
-await User.create({ phone: "9000000001", name: "Admin", role: "admin" });
-const organizer = await User.create({ phone: "9888888888", name: "Demo Organiser", role: "organizer" });
+// Business and staff accounts need a PIN on top of the login code. Local demo PIN: 2580 (DEMO_PIN in web/e2e/env.ts).
+const demoPin = await hashPin("2580");
+const merchant = await User.create({ phone: "9999999999", name: "Demo Merchant", role: "merchant", pinHash: demoPin });
+await User.create({ phone: "9000000001", name: "Admin", role: "admin", pinHash: demoPin });
+const organizer = await User.create({ phone: "9888888888", name: "Demo Organiser", role: "organizer", pinHash: demoPin });
 // a few players so feeds, games and teams look alive
 const players = await User.insertMany(
   ["Aarav", "Ishita", "Kabir", "Zoya", "Rohan", "Meera", "Vivaan", "Anaya"].map((name, i) => ({ phone: `98100000${String(i).padStart(2, "0")}`, name }))
@@ -59,23 +62,23 @@ type Seed = {
   tags: string[]; emoji: string; theme: [string, string]; price?: number; hours?: string;
   opening?: { status: "open" | "coming_soon"; date: Date };
   live?: { spot: string; at: keyof typeof A; untilH: number };
-  followers?: number; rating?: [number, number];
+  followers?: number;
 };
 
 const seeds: Seed[] = [
-  { slug: "momo-bros-truck", name: "Momo Bros Truck", kind: "food_truck", at: "civilLines", tagline: "Tandoori, fried & jhol momos, hot off the truck", description: "Two brothers, one bright yellow truck and twelve kinds of momos. The jhol momo is the reason people queue.", tags: ["momos", "tibetan", "spicy"], emoji: "🥟", theme: ["#FFB703", "#FB5607"], followers: 842, rating: [4.6, 312], live: { spot: "Near Civil Lines market gate", at: "civilLines", untilH: 4 }, opening: { status: "open", date: days(-200) } },
-  { slug: "tandoori-tales-on-wheels", name: "Tandoori Tales on Wheels", kind: "food_truck", at: "pilibhitBypass", tagline: "Charcoal tikka rolls & malai chaap", description: "A charcoal tandoor bolted to a truck. Paneer tikka rolls, malai chaap and the city's smokiest chicken seekh.", tags: ["rolls", "tandoori", "chaap"], emoji: "🔥", theme: ["#E63946", "#9D0208"], followers: 1210, rating: [4.7, 540], live: { spot: "Pilibhit Bypass, opposite the petrol pump", at: "pilibhitBypass", untilH: 5 }, opening: { status: "open", date: days(-420) } },
-  { slug: "bareilly-burger-garage", name: "Bareilly Burger Garage", kind: "food_truck", at: "rajendraNagar", tagline: "Smash burgers & loaded fries", description: "Smashed patties, potato buns and fries loaded with cheese sauce and jalapeños. Opened three weeks ago and already a Rajendra Nagar favourite.", tags: ["burgers", "fries", "american"], emoji: "🍔", theme: ["#F77F00", "#D62828"], followers: 389, rating: [4.5, 96], live: { spot: "Rajendra Nagar main road, by the park", at: "rajendraNagar", untilH: 3 }, opening: { status: "open", date: days(-12) } },
-  { slug: "surma-street-rolls", name: "Surma Street Rolls", kind: "food_truck", at: "ddPuram", tagline: "Kathi rolls with Bareilly swag", description: "Egg, paneer and chicken kathi rolls with house green chutney. Parks somewhere new every night, so follow to know where.", tags: ["rolls", "kathi", "late night"], emoji: "🌯", theme: ["#06D6A0", "#118AB2"], followers: 274, rating: [4.3, 88], opening: { status: "open", date: days(-90) } },
-  { slug: "the-chai-cart-co", name: "The Chai Cart Co.", kind: "street_stall", at: "gandhiUdyan", tagline: "Kulhad chai, bun maska, good conversations", description: "Twelve chais in clay kulhads: masala, gur, tandoori and a saffron special. Right by Gandhi Udyan's morning walkers.", tags: ["chai", "kulhad", "breakfast"], emoji: "🫖", theme: ["#BC6C25", "#7F4F24"], followers: 655, rating: [4.8, 410], hours: "6 AM – 11 AM, 5 PM – 10 PM", opening: { status: "open", date: days(-300) } },
-  { slug: "midnight-maggi-point", name: "Midnight Maggi Point", kind: "street_stall", at: "izzatnagar", tagline: "Cheese maggi till 2 AM", description: "Twenty versions of Maggi, from tandoori to cheese-corn, served until 2 AM for the students and the night shift.", tags: ["maggi", "late night", "students"], emoji: "🍜", theme: ["#FFD60A", "#FF8500"], followers: 512, rating: [4.4, 201], hours: "8 PM – 2 AM", opening: { status: "open", date: days(-150) } },
-  { slug: "kulhad-coffee-house", name: "Kulhad Coffee House", kind: "cafe", at: "modelTown", tagline: "Cold coffee, board games, rooftop seating", description: "A rooftop café with board games, acoustic Fridays and the thickest cold coffee in Model Town.", tags: ["cafe", "coffee", "board games"], emoji: "☕", theme: ["#6F4E37", "#2B2118"], followers: 930, rating: [4.5, 367], hours: "11 AM – 11 PM", price: 2, opening: { status: "open", date: days(-8) } },
-  { slug: "jhumka-bakes", name: "Jhumka Bakes", kind: "bakery", at: "premNagar", tagline: "Fresh sourdough & jar cakes", description: "Small-batch sourdough, Biscoff jar cakes and custom birthday cakes, baked fresh every morning.", tags: ["bakery", "cakes", "sourdough"], emoji: "🎂", theme: ["#FF8FAB", "#C9184A"], followers: 415, rating: [4.6, 140], hours: "9 AM – 9 PM", price: 2, opening: { status: "open", date: days(-5) } },
+  { slug: "momo-bros-truck", name: "Momo Bros Truck", kind: "food_truck", at: "civilLines", tagline: "Tandoori, fried & jhol momos, hot off the truck", description: "Two brothers, one bright yellow truck and twelve kinds of momos. The jhol momo is the reason people queue.", tags: ["momos", "tibetan", "spicy"], emoji: "🥟", theme: ["#FFB703", "#FB5607"], followers: 842, live: { spot: "Near Civil Lines market gate", at: "civilLines", untilH: 4 }, opening: { status: "open", date: days(-200) } },
+  { slug: "tandoori-tales-on-wheels", name: "Tandoori Tales on Wheels", kind: "food_truck", at: "pilibhitBypass", tagline: "Charcoal tikka rolls & malai chaap", description: "A charcoal tandoor bolted to a truck. Paneer tikka rolls, malai chaap and the city's smokiest chicken seekh.", tags: ["rolls", "tandoori", "chaap"], emoji: "🔥", theme: ["#E63946", "#9D0208"], followers: 1210, live: { spot: "Pilibhit Bypass, opposite the petrol pump", at: "pilibhitBypass", untilH: 5 }, opening: { status: "open", date: days(-420) } },
+  { slug: "bareilly-burger-garage", name: "Bareilly Burger Garage", kind: "food_truck", at: "rajendraNagar", tagline: "Smash burgers & loaded fries", description: "Smashed patties, potato buns and fries loaded with cheese sauce and jalapeños. Opened three weeks ago and already a Rajendra Nagar favourite.", tags: ["burgers", "fries", "american"], emoji: "🍔", theme: ["#F77F00", "#D62828"], followers: 389, live: { spot: "Rajendra Nagar main road, by the park", at: "rajendraNagar", untilH: 3 }, opening: { status: "open", date: days(-12) } },
+  { slug: "surma-street-rolls", name: "Surma Street Rolls", kind: "food_truck", at: "ddPuram", tagline: "Kathi rolls with Bareilly swag", description: "Egg, paneer and chicken kathi rolls with house green chutney. Parks somewhere new every night, so follow to know where.", tags: ["rolls", "kathi", "late night"], emoji: "🌯", theme: ["#06D6A0", "#118AB2"], followers: 274, opening: { status: "open", date: days(-90) } },
+  { slug: "the-chai-cart-co", name: "The Chai Cart Co.", kind: "street_stall", at: "gandhiUdyan", tagline: "Kulhad chai, bun maska, good conversations", description: "Twelve chais in clay kulhads: masala, gur, tandoori and a saffron special. Right by Gandhi Udyan's morning walkers.", tags: ["chai", "kulhad", "breakfast"], emoji: "🫖", theme: ["#BC6C25", "#7F4F24"], followers: 655, hours: "6 AM – 11 AM, 5 PM – 10 PM", opening: { status: "open", date: days(-300) } },
+  { slug: "midnight-maggi-point", name: "Midnight Maggi Point", kind: "street_stall", at: "izzatnagar", tagline: "Cheese maggi till 2 AM", description: "Twenty versions of Maggi, from tandoori to cheese-corn, served until 2 AM for the students and the night shift.", tags: ["maggi", "late night", "students"], emoji: "🍜", theme: ["#FFD60A", "#FF8500"], followers: 512, hours: "8 PM – 2 AM", opening: { status: "open", date: days(-150) } },
+  { slug: "kulhad-coffee-house", name: "Kulhad Coffee House", kind: "cafe", at: "modelTown", tagline: "Cold coffee, board games, rooftop seating", description: "A rooftop café with board games, acoustic Fridays and the thickest cold coffee in Model Town.", tags: ["cafe", "coffee", "board games"], emoji: "☕", theme: ["#6F4E37", "#2B2118"], followers: 930, hours: "11 AM – 11 PM", price: 2, opening: { status: "open", date: days(-8) } },
+  { slug: "jhumka-bakes", name: "Jhumka Bakes", kind: "bakery", at: "premNagar", tagline: "Fresh sourdough & jar cakes", description: "Small-batch sourdough, Biscoff jar cakes and custom birthday cakes, baked fresh every morning.", tags: ["bakery", "cakes", "sourdough"], emoji: "🎂", theme: ["#FF8FAB", "#C9184A"], followers: 415, hours: "9 AM – 9 PM", price: 2, opening: { status: "open", date: days(-5) } },
   { slug: "desi-waffle-co", name: "Desi Waffle Co.", kind: "street_stall", at: "greenPark", tagline: "Gulab-jamun waffles. Yes, really.", description: "Belgian waffles meet Indian sweets: gulab jamun, rabri and kesar-pista waffles. Opening soon in Green Park.", tags: ["dessert", "waffles", "fusion"], emoji: "🧇", theme: ["#F4A261", "#E76F51"], opening: { status: "coming_soon", date: dayAt(6, 17) } },
   { slug: "green-bowl-salads", name: "Green Bowl", kind: "cafe", at: "civilLines", tagline: "Protein bowls for the gym crowd", description: "High-protein bowls, cold-pressed juices and smoothies. Built for runners, lifters and anyone tired of greasy food.", tags: ["healthy", "salads", "juices"], emoji: "🥗", theme: ["#80B918", "#2B9348"], price: 2, opening: { status: "coming_soon", date: dayAt(13, 11) } },
   { slug: "threads-and-co", name: "Threads & Co.", kind: "shop", at: "rajendraNagar", tagline: "Streetwear & sneakers, new in town", description: "Oversized tees, cargo pants and sneakers. Bareilly's first streetwear store opens with a launch-day sale.", tags: ["fashion", "streetwear", "sneakers"], emoji: "👟", theme: ["#3A0CA3", "#7209B7"], price: 2, opening: { status: "coming_soon", date: dayAt(3, 12) } },
-  { slug: "smash-point-pickleball", name: "Smash Point Pickleball", kind: "sports_venue", at: "modelTown", tagline: "4 courts, floodlit, paddles on rent", description: "Four floodlit pickleball courts with paddle rental, coaching for beginners and Saturday mixers.", tags: ["pickleball", "sports", "courts"], emoji: "🏓", theme: ["#00B4D8", "#0077B6"], hours: "6 AM – 11 PM", followers: 301, rating: [4.7, 77], opening: { status: "open", date: days(-30) } },
-  { slug: "box-cricket-hub", name: "Box Cricket Hub", kind: "sports_venue", at: "ddPuram", tagline: "Night box cricket under lights", description: "Two netted box cricket arenas with turf flooring and floodlights. Book in 1-hour slots.", tags: ["cricket", "box cricket", "turf"], emoji: "🏏", theme: ["#38B000", "#007200"], hours: "6 AM – 1 AM", followers: 688, rating: [4.5, 230], opening: { status: "open", date: days(-180) } },
+  { slug: "smash-point-pickleball", name: "Smash Point Pickleball", kind: "sports_venue", at: "modelTown", tagline: "4 courts, floodlit, paddles on rent", description: "Four floodlit pickleball courts with paddle rental, coaching for beginners and Saturday mixers.", tags: ["pickleball", "sports", "courts"], emoji: "🏓", theme: ["#00B4D8", "#0077B6"], hours: "6 AM – 11 PM", followers: 301, opening: { status: "open", date: days(-30) } },
+  { slug: "box-cricket-hub", name: "Box Cricket Hub", kind: "sports_venue", at: "ddPuram", tagline: "Night box cricket under lights", description: "Two netted box cricket arenas with turf flooring and floodlights. Book in 1-hour slots.", tags: ["cricket", "box cricket", "turf"], emoji: "🏏", theme: ["#38B000", "#007200"], hours: "6 AM – 1 AM", followers: 688, opening: { status: "open", date: days(-180) } },
 ];
 
 const businesses = await Business.insertMany(
@@ -87,7 +90,7 @@ const businesses = await Business.insertMany(
     opening: { ...(s.opening ?? { status: "open", date: days(-60) }), notifyCount: s.opening?.status === "coming_soon" ? Math.floor(80 + Math.random() * 300) : 0 },
     live: s.live ? { isLive: true, spot: s.live.spot, location: pt(A[s.live.at].c), until: hrs(s.live.untilH), updatedAt: new Date() } : { isLive: false },
     followersCount: s.followers ?? Math.floor(Math.random() * 120),
-    rating: { avg: s.rating?.[0] ?? 0, count: s.rating?.[1] ?? 0 },
+    rating: { avg: 0, count: 0 }, // ratings come only from real reviews
   }))
 );
 const by = Object.fromEntries(businesses.map((b) => [b.slug, b._id]));

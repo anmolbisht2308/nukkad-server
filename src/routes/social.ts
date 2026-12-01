@@ -13,7 +13,7 @@ const r = Router();
 
 /* ---------- Cities ---------- */
 r.get("/cities", async (_req, res) => {
-  const counts = await Business.aggregate<{ _id: string; n: number }>([{ $group: { _id: "$city", n: { $sum: 1 } } }]);
+  const counts = await Business.aggregate<{ _id: string; n: number }>([{ $match: { status: { $nin: ["pending", "rejected"] } } }, { $group: { _id: "$city", n: { $sum: 1 } } }]);
   const by = Object.fromEntries(counts.map((c) => [c._id, c.n]));
   res.json({ cities: CITIES.map((c) => ({ ...c, places: by[c.slug] ?? 0 })) });
 });

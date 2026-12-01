@@ -1,8 +1,8 @@
 import { Router } from "express";
 import { z } from "zod";
-import { body, HttpError, notFound } from "../lib/http.js";
+import { body, HttpError, normalizePhone, notFound } from "../lib/http.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
-import { Business, Claim, Deal, User } from "../models/index.js";
+import { Business, Claim, Deal, Review, User } from "../models/index.js";
 import { notify } from "../lib/notify.js";
 import { award, POINTS } from "../lib/points.js";
 import { savePublicFile } from "../lib/storage.js";
@@ -21,6 +21,13 @@ const owned = async (id: string, userId: string, role: string) => {
   if (!b) throw notFound("Business not found");
   return b;
 };
+/** Going live and posting deals wait until Nukkad has approved the listing. */
+const ownedLive = async (id: string, userId: string, role: string) => {
+  const b = await owned(id, userId, role);
+  if (b.status === "pending") throw new HttpError(409, "Your listing is waiting for approval. You can do this once it's live.");
+  if (b.status === "rejected") throw new HttpError(409, "This listing wasn't approved. Edit it and send it again.");
+  return b;
+};
 
 r.get("/businesses", async (req, res) => {
   const filter = req.user!.role === "admin" ? {} : { owner: req.user!.id };
@@ -32,7 +39,7 @@ r.post(
   "/businesses/:id/live",
   body(z.object({ lng: z.number(), lat: z.number(), spot: z.string().trim().min(2).max(80), hours: z.number().min(0.5).max(16).default(4) })),
   async (req, res) => {
-    const b = await owned(String(req.params.id), req.user!.id, req.user!.role);
+    const b = await ownedLive(String(req.params.id), req.user!.id, req.user!.role);
     const { lng, lat, spot, hours } = req.body;
     b.set("live", {
       isLive: true,
@@ -68,7 +75,7 @@ r.post(
     })
   ),
   async (req, res) => {
-    const b = await owned(String(req.params.id), req.user!.id, req.user!.role);
+    const b = await ownedLive(String(req.params.id), req.user!.id, req.user!.role);
     const { days, ...rest } = req.body;
     const deal = await Deal.create({ ...rest, business: b._id, endsAt: new Date(Date.now() + days * 86_400_000) });
     await notify(await followersOf(b._id), { type: "new_deal", emoji: "🎟️", title: `New at ${b.name}: ${deal.title}`, body: `${deal.limit} coupons · claim before they're gone`, link: `/b/${b.slug}` });
@@ -93,6 +100,56 @@ r.get("/businesses/:id/stats", async (req, res) => {
     deals,
     recent,
   });
+});
+
+/** Edit the listing's details. A sent-back listing goes back into the approval queue. */
+r.patch(
+  "/businesses/:id",
+  body(
+    z.object({
+      name: z.string().trim().min(2).max(60).optional(),
+      area: z.string().trim().min(2).max(60).optional(),
+      address: z.string().trim().max(160).optional(),
+      phone: z.string().trim().max(20).optional(),
+      hours: z.string().trim().max(60).optional(),
+      tagline: z.string().trim().max(90).optional(),
+      description: z.string().trim().max(600).optional(),
+      lng: z.number().min(-180).max(180).optional(),
+      lat: z.number().min(-90).max(90).optional(),
+    })
+  ),
+  async (req, res) => {
+    const b = await owned(String(req.params.id), req.user!.id, req.user!.role);
+    const { lng, lat, phone, ...rest } = req.body;
+    b.set(rest);
+    if (phone !== undefined) b.set("phone", phone ? normalizePhone(phone) : undefined);
+    if (lng !== undefined && lat !== undefined) b.set("location", { type: "Point", coordinates: [lng, lat] });
+    if (b.status === "rejected") {
+      b.set("status", "pending");
+      b.set("reviewNote", undefined);
+      const admins = (await User.find({ role: "admin" }, "_id").lean()).map((a) => a._id);
+      await notify(admins, { type: "listing", emoji: "🔁", title: `Listing sent again: ${b.name}`, body: b.area, link: "/admin" });
+    }
+    await b.save();
+    res.json({ business: b });
+  }
+);
+
+/** The owner answers a review, once per review (sending again replaces it). */
+r.post("/reviews/:id/reply", body(z.object({ text: z.string().trim().min(2).max(300) })), async (req, res) => {
+  const review = await Review.findById(req.params.id);
+  if (!review) throw notFound("Review not found");
+  await owned(String(review.business), req.user!.id, req.user!.role);
+  review.set("reply", { text: req.body.text, at: new Date() });
+  await review.save();
+  await notify([review.user], { type: "review_reply", emoji: "💬", title: "The owner replied to your review", body: req.body.text.slice(0, 80) });
+  res.json({ review });
+});
+
+r.get("/businesses/:id/reviews", async (req, res) => {
+  const b = await owned(String(req.params.id), req.user!.id, req.user!.role);
+  const items = await Review.find({ business: b._id }).sort({ createdAt: -1 }).limit(50).populate("user", "name").lean();
+  res.json({ items, rating: b.rating });
 });
 
 /** Cover photo, sent as a base64 data URL (≤3 MB). Cloud Storage in production, ./uploads locally. */

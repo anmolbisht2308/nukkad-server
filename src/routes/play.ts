@@ -6,7 +6,7 @@ import { notify } from "../lib/notify.js";
 import { createOrder, verifyPayment } from "../lib/payments.js";
 import { award, POINTS } from "../lib/points.js";
 import { optionalAuth, requireAuth } from "../middleware/auth.js";
-import { Business, User } from "../models/index.js";
+import { Business, PUBLIC_BIZ, User } from "../models/index.js";
 import { Booking, Court, OpenGame, SlotLock, SPORTS } from "../models/play.js";
 
 /* Phase 2 — Play: venues, live slot availability, bookings with split payments, open games. */
@@ -74,7 +74,7 @@ r.get("/venues", async (req, res) => {
   const { sport } = parseQuery(z.object({ sport: z.enum(SPORTS).optional() }), req.query);
   const courts = await Court.find({ active: true, ...(sport ? { sport } : {}) }).lean();
   const ids = [...new Set(courts.map((c) => String(c.business)))];
-  const businesses = await Business.find({ _id: { $in: ids }, kind: "sports_venue" }, venueFields).lean();
+  const businesses = await Business.find({ _id: { $in: ids }, kind: "sports_venue", ...PUBLIC_BIZ }, venueFields).lean();
   const items = businesses.map((b) => {
     const mine = courts.filter((c) => String(c.business) === String(b._id));
     return {
@@ -89,7 +89,7 @@ r.get("/venues", async (req, res) => {
 });
 
 r.get("/venues/:slug", async (req, res) => {
-  const b = await Business.findOne({ slug: req.params.slug, kind: "sports_venue" }, venueFields).lean();
+  const b = await Business.findOne({ slug: req.params.slug, kind: "sports_venue", ...PUBLIC_BIZ }, venueFields).lean();
   if (!b) throw notFound("Venue not found");
   const courts = await Court.find({ business: b._id, active: true }).sort({ name: 1 }).lean();
   res.json({ venue: b, courts });
@@ -97,7 +97,7 @@ r.get("/venues/:slug", async (req, res) => {
 
 r.get("/venues/:slug/availability", async (req, res) => {
   const { date } = parseQuery(z.object({ date: dateSchema.default(istToday()) }), req.query);
-  const b = await Business.findOne({ slug: req.params.slug, kind: "sports_venue" }, "_id").lean();
+  const b = await Business.findOne({ slug: req.params.slug, kind: "sports_venue", ...PUBLIC_BIZ }, "_id").lean();
   if (!b) throw notFound("Venue not found");
   await releaseStale();
   const courts = await Court.find({ business: b._id, active: true }).sort({ name: 1 }).lean();

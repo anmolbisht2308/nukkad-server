@@ -6,7 +6,7 @@ import { notify } from "../lib/notify.js";
 import { createOrder, verifyPayment } from "../lib/payments.js";
 import { award, POINTS } from "../lib/points.js";
 import { optionalAuth, requireAuth, requireRole } from "../middleware/auth.js";
-import { Business, Event } from "../models/index.js";
+import { Business, Event, PUBLIC_BIZ } from "../models/index.js";
 import { Match, Stall, Team, Tournament } from "../models/host.js";
 
 /* Phase 3 "Host": tournaments & leagues (registration, fixtures, live scores,
@@ -335,7 +335,7 @@ r.post(
     const { venueId, ...b } = req.body;
     let venue: { _id: Types.ObjectId; name: string; area: string; city?: string | null } | null = null;
     if (venueId) {
-      venue = await Business.findOne({ _id: venueId, kind: "sports_venue" }, "name area city").lean();
+      venue = await Business.findOne({ _id: venueId, kind: "sports_venue", ...PUBLIC_BIZ }, "name area city").lean();
       if (!venue) throw new HttpError(400, "Venue not found");
     }
     const base = slugify(b.title);
