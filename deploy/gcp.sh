@@ -5,7 +5,7 @@
 #
 # Optional env: REGION (asia-south1), SERVICE (nukkad-api), WEB_ORIGIN (comma-separated frontend URLs),
 #               OTP_DEV_MODE (default false; "true" shows login codes on screen, so anyone can log in as any
-#               number: only for a private demo).
+#               number: only for a private demo), GOOGLE_CLIENT_ID (turns on "Continue with Google"; not a secret).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # private values (PROJECT_ID, MONGO_URI, ...) can live in deploy/.env.deploy, which git ignores
@@ -16,6 +16,7 @@ REGION="${REGION:-asia-south1}"
 SERVICE="${SERVICE:-nukkad-api}"
 WEB_ORIGIN="${WEB_ORIGIN:-http://localhost:3200}"
 OTP_DEV_MODE="${OTP_DEV_MODE:-false}" # the API also treats a missing value as false in production
+GOOGLE_CLIENT_ID="${GOOGLE_CLIENT_ID:-}"
 BUCKET="${BUCKET:-${PROJECT_ID}-nukkad-uploads}"
 RUN_SA="${SERVICE}@${PROJECT_ID}.iam.gserviceaccount.com"
 
@@ -58,7 +59,7 @@ gcloud storage buckets add-iam-policy-binding "gs://$BUCKET" --member "serviceAc
 step "Building and deploying $SERVICE to Cloud Run ($REGION)"
 gcloud run deploy "$SERVICE" --source . --region "$REGION" --allow-unauthenticated \
   --service-account "$RUN_SA" \
-  --set-env-vars "^@^NODE_ENV=production@GCS_BUCKET=$BUCKET@OTP_DEV_MODE=$OTP_DEV_MODE@WEB_ORIGIN=$WEB_ORIGIN" \
+  --set-env-vars "^@^NODE_ENV=production@GCS_BUCKET=$BUCKET@OTP_DEV_MODE=$OTP_DEV_MODE@WEB_ORIGIN=$WEB_ORIGIN${GOOGLE_CLIENT_ID:+@GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID}" \
   --set-secrets "MONGO_URI=nukkad-mongo-uri:latest,JWT_SECRET=nukkad-jwt-secret:latest,JOBS_SECRET=nukkad-jobs-secret:latest" \
   --memory 512Mi --cpu 1 --min-instances 0 --max-instances 3 --concurrency 80 --timeout 60
 

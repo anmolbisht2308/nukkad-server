@@ -141,7 +141,7 @@ r.post(
     checkHours(court, startHour, hours);
     if (slotStart(date, startHour).getTime() <= Date.now()) throw new HttpError(400, "That time has already passed");
 
-    const user = await User.findById(req.user!.id, "name phone").lean();
+    const user = await User.findById(req.user!.id, "name phone contactPhone").lean();
     const amount = priceForRange(court, startHour, hours);
     const people = 1 + split.length;
     const share = Math.ceil(amount / people);
@@ -156,7 +156,7 @@ r.post(
       status: payMode === "venue" ? "confirmed" : "pending",
       source: "app",
       payment: { mode: payMode, status: "unpaid" },
-      participants: [{ name: user?.name || "You", phone: user?.phone, share, paid: false, user: req.user!.id }, ...split.map((p: { name: string; phone?: string }) => ({ ...p, share, paid: false }))],
+      participants: [{ name: user?.name || "You", phone: user?.phone ?? user?.contactPhone ?? undefined, share, paid: false, user: req.user!.id }, ...split.map((p: { name: string; phone?: string }) => ({ ...p, share, paid: false }))],
     });
     try {
       await lockSlots(booking._id, court._id, date, startHour, hours);

@@ -15,6 +15,8 @@ export const config = {
   otpDevMode: isProd ? process.env.OTP_DEV_MODE === "true" : process.env.OTP_DEV_MODE !== "false",
   /** Real SMS login codes (MSG91) are set up. */
   smsReady: !!(process.env.MSG91_AUTH_KEY && process.env.MSG91_TEMPLATE_ID),
+  /** Google Identity Services OAuth client ID. Unset = "Continue with Google" is off. */
+  googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() || undefined,
   isProd,
   /** Cloud Run sets K_SERVICE; there the scheduler drives jobs instead of setInterval. */
   onCloudRun: !!process.env.K_SERVICE,

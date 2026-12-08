@@ -13,7 +13,7 @@ r.get("/businesses", async (req, res) => {
   const { status } = parseQuery(z.object({ status: z.enum(["pending", "live", "rejected"]).default("pending") }), req.query);
   const filter: Record<string, unknown> = status === "live" ? { status: { $nin: ["pending", "rejected"] } } : { status };
   const [items, counts] = await Promise.all([
-    Business.find(filter).sort({ createdAt: -1 }).limit(100).populate("owner", "name phone").lean(),
+    Business.find(filter).sort({ createdAt: -1 }).limit(100).populate("owner", "name phone email contactPhone").lean(),
     Business.aggregate([{ $group: { _id: { $ifNull: ["$status", "live"] }, n: { $sum: 1 } } }]),
   ]);
   res.json({ items, counts: Object.fromEntries(counts.map((c) => [c._id, c.n])) });

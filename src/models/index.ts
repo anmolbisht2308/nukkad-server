@@ -12,8 +12,14 @@ const point = new Schema(
 /* ---------------- User ---------------- */
 const userSchema = new Schema(
   {
-    phone: { type: String, required: true, unique: true },
+    // verified login phone. Absent for accounts made with Google (sparse: many may have none).
+    phone: { type: String, unique: true, sparse: true },
     name: { type: String, trim: true, maxlength: 60 },
+    // "Continue with Google": the Google account's stable ID, and its verified email
+    googleSub: { type: String, unique: true, sparse: true },
+    email: { type: String, trim: true, lowercase: true },
+    // a phone number the player typed in (not verified); only used as the booking contact
+    contactPhone: String,
     role: { type: String, enum: ["user", "merchant", "organizer", "admin"], default: "user" },
     points: { type: Number, default: 0 },
     city: { type: String, default: "bareilly" },

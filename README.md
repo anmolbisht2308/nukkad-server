@@ -55,6 +55,7 @@ To load demo data into Atlas: `MONGO_URI='mongodb+srv://…' npx tsx src/seed.ts
 
 ## Production — still needed
 
+- **Google sign-in (free):** create an OAuth 2.0 "Web application" client in Google Cloud Console (APIs & Services → Credentials) with the web origin as an authorised JavaScript origin, then deploy with `GOOGLE_CLIENT_ID=<client id>`. Unset = `POST /api/auth/google` answers 503.
 - **SMS OTP:** `OTP_DEV_MODE=false` + `MSG91_AUTH_KEY` / `MSG91_TEMPLATE_ID` (`src/lib/sms.ts`, untested against MSG91).
 - **Payments:** `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` (`src/lib/payments.ts`, untested against Razorpay). Refunds are only flagged (`refund_due`); venue payouts not built.
 - **Push / WhatsApp** delivery of notifications (in-app only; hook in `src/lib/notify.ts`).
