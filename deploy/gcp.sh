@@ -14,7 +14,7 @@ if [ -f deploy/.env.deploy ]; then set -a; . deploy/.env.deploy; set +a; fi
 : "${PROJECT_ID:?Set PROJECT_ID (your GCP project ID)}"
 REGION="${REGION:-asia-south1}"
 SERVICE="${SERVICE:-nukkad-api}"
-WEB_ORIGIN="${WEB_ORIGIN:-http://localhost:3200}"
+WEB_ORIGIN="${WEB_ORIGIN:-https://nukkad.anmolbisht.com,https://nukkad-web.anmolbisht.workers.dev,https://nukkad-832.netlify.app,http://localhost:3200}"
 OTP_DEV_MODE="${OTP_DEV_MODE:-false}" # the API also treats a missing value as false in production
 GOOGLE_CLIENT_ID="${GOOGLE_CLIENT_ID:-}"
 BUCKET="${BUCKET:-${PROJECT_ID}-nukkad-uploads}"
