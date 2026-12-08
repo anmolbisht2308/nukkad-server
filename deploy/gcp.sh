@@ -39,7 +39,10 @@ gcloud projects add-iam-policy-binding "$PROJECT_ID" --member "serviceAccount:$B
 step "Secrets"
 secret() { # name value [update]
   if gcloud secrets describe "$1" >/dev/null 2>&1; then
-    [ "${3:-}" = update ] && printf %s "$2" | gcloud secrets versions add "$1" --data-file=- >/dev/null
+    # add a new version only when the value really changed: every version counts against the free tier
+    if [ "${3:-}" = update ] && [ "$(gcloud secrets versions access latest --secret "$1" 2>/dev/null || true)" != "$2" ]; then
+      printf %s "$2" | gcloud secrets versions add "$1" --data-file=- >/dev/null
+    fi
   else
     printf %s "$2" | gcloud secrets create "$1" --data-file=- --replication-policy automatic >/dev/null
   fi

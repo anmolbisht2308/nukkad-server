@@ -6,7 +6,7 @@ import mongoose from "mongoose";
 import { config } from "./config.js";
 import { errorHandler } from "./lib/http.js";
 import { rateLimit } from "./lib/rateLimit.js";
-import { openingAlerts, startJobs } from "./lib/jobs.js";
+import { runJobs, startJobs } from "./lib/jobs.js";
 import { timingSafeEqual } from "node:crypto";
 import path from "node:path";
 import auth from "./routes/auth.js";
@@ -40,7 +40,7 @@ app.post("/internal/jobs", async (req, res) => {
     res.status(403).json({ error: "Forbidden" });
     return;
   }
-  await openingAlerts();
+  await runJobs();
   res.json({ ok: true });
 });
 /* Per-IP limits. Generous, because many phones share one mobile-network IP in India. */

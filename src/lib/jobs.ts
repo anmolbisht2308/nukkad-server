@@ -1,4 +1,5 @@
 import { Business } from "../models/index.js";
+import { SlotLock } from "../models/play.js";
 import { notify } from "./notify.js";
 
 /* Background jobs. Locally they run in-process every 5 minutes. On Cloud Run (which pauses idle
@@ -24,8 +25,20 @@ export async function openingAlerts() {
   }
 }
 
+/** Slot locks made before they carried expiresAt (TTL) are cleared here once their date is 3+ days old. */
+export async function cleanup() {
+  const cutoff = new Date(Date.now() + 330 * 60_000 - 3 * 86_400_000).toISOString().slice(0, 10);
+  await SlotLock.deleteMany({ expiresAt: { $exists: false }, date: { $lt: cutoff } });
+}
+
+/** Everything the 5-minute scheduler runs. */
+export async function runJobs() {
+  await openingAlerts();
+  await cleanup();
+}
+
 export function startJobs() {
-  const run = () => openingAlerts().catch((e) => console.error("[jobs] openingAlerts", e));
+  const run = () => runJobs().catch((e) => console.error("[jobs]", e));
   run();
   return setInterval(run, 5 * 60_000);
 }

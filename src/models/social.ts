@@ -14,6 +14,7 @@ const notificationSchema = new Schema(
   { timestamps: true }
 );
 notificationSchema.index({ user: 1, createdAt: -1 });
+notificationSchema.index({ createdAt: 1 }, { expireAfterSeconds: 90 * 86_400 }); // keep 90 days (free Atlas is 512 MB)
 export const Notification = mongoose.model("Notification", notificationSchema);
 
 /* ---------------- Nukkad Points ledger ---------------- */

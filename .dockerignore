@@ -4,3 +4,6 @@ uploads
 .env
 .git
 *.md
+deploy/
+.env*
+*.local

@@ -50,7 +50,7 @@ export async function releaseStale() {
 export async function lockSlots(bookingId: Types.ObjectId, courtId: Types.ObjectId, date: string, startHour: number, hours: number) {
   try {
     await SlotLock.insertMany(
-      Array.from({ length: hours }, (_, i) => ({ court: courtId, date, hour: startHour + i, booking: bookingId })),
+      Array.from({ length: hours }, (_, i) => ({ court: courtId, date, hour: startHour + i, booking: bookingId, expiresAt: new Date(slotStart(date, 0).getTime() + 3 * 86_400_000) })),
       { ordered: true }
     );
   } catch (e) {

@@ -64,6 +64,8 @@ const slotLockSchema = new Schema({
   date: { type: String, required: true },
   hour: { type: Number, required: true },
   booking: { type: Schema.Types.ObjectId, ref: "Booking", required: true, index: true },
+  // a few days after the slot's date the lock is useless: MongoDB deletes it (TTL)
+  expiresAt: { type: Date, index: { expires: 0 } },
 });
 slotLockSchema.index({ court: 1, date: 1, hour: 1 }, { unique: true });
 export const SlotLock = mongoose.model("SlotLock", slotLockSchema);

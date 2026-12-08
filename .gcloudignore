@@ -3,3 +3,7 @@ dist
 uploads
 .env
 .git
+# never upload deploy secrets or staff PINs with the source (the build needs only package*.json, tsconfig.json, src/)
+deploy/
+.env*
+*.local
