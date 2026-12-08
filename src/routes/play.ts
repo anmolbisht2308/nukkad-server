@@ -4,7 +4,7 @@ import { z } from "zod";
 import { body, HttpError, notFound, parseQuery } from "../lib/http.js";
 import { notify } from "../lib/notify.js";
 import { createOrder, PAYMENTS_OFF, requireOnlinePayments, verifyPayment } from "../lib/payments.js";
-import { award, POINTS } from "../lib/points.js";
+import { award, ownsBusiness, POINTS } from "../lib/points.js";
 import { optionalAuth, requireAuth } from "../middleware/auth.js";
 import { Business, PUBLIC_BIZ, User } from "../models/index.js";
 import { Booking, Court, OpenGame, SlotLock, SPORTS } from "../models/play.js";
@@ -164,7 +164,8 @@ r.post(
     if (payMode === "online") requireOnlinePayments(PAYMENTS_OFF);
     await releaseStale();
     const court = await Court.findOne({ _id: courtId, active: true });
-    if (!court) throw notFound("Court not found");
+    // only courts at venues Nukkad has approved can be booked
+    if (!court || !(await Business.exists({ _id: court.business, kind: "sports_venue", ...PUBLIC_BIZ }))) throw notFound("Court not found");
     checkHours(court, startHour, hours);
     if (slotStart(date, startHour).getTime() <= Date.now()) throw new HttpError(400, "That time has already passed");
     if (hours > MAX_HOURS_PER_VENUE_DAY) throw new HttpError(400, `You can book up to ${MAX_HOURS_PER_VENUE_DAY} court-hours a day at one venue.`, "booking_limit");
@@ -239,7 +240,8 @@ r.post(
     booking.set("payment.status", "paid");
     if (booking.participants[0]) booking.participants[0].paid = true;
     await booking.save();
-    await award(req.user!.id, Math.floor(booking.amount / 100) * POINTS.booking_per_100, "Paid turf booking", `booking:${booking._id}`);
+    if (!(await ownsBusiness(req.user!.id, booking.business)))
+      await award(req.user!.id, Math.floor(booking.amount / 100) * POINTS.booking_per_100, "Paid turf booking", `booking:${booking._id}`);
     await afterConfirmed(booking._id);
     res.json({ booking });
   }
@@ -371,7 +373,7 @@ r.post("/games/:id/join", requireAuth, async (req, res) => {
   const me = await User.findById(uid, "name").lean();
   const venueName = (game.business as unknown as { name: string }).name;
   await notify([game.host], { type: "game", emoji: "🙌", title: `${me?.name ?? "A player"} joined your game`, body: venueName, link: "/bookings" });
-  await award(uid, POINTS.open_game, "Joined an open game", `game:${game._id}:${uid}`);
+  if (!(await ownsBusiness(uid, game.business))) await award(uid, POINTS.open_game, "Joined an open game", `game:${game._id}:${uid}`);
   res.json({ joined: true });
 });
 

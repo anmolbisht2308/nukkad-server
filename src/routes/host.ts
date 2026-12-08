@@ -251,7 +251,8 @@ r.post(
       await Tournament.updateOne({ _id: t._id }, { $inc: { teamsCount: -1 } });
       throw e;
     }
-    await award(req.user!.id, POINTS.tournament, `Registered ${team.name} for ${t.title}`, `tournament:${team._id}`);
+    // no points for entering your own tournament
+    if (String(t.organizer) !== req.user!.id) await award(req.user!.id, POINTS.tournament, `Registered ${team.name} for ${t.title}`, `tournament:${team._id}`);
     await notify([req.user!.id], { type: "tournament", emoji: t.emoji, title: `${team.name} is in!`, body: `You're registered for ${t.title}.`, link: `/tournaments/${t.slug}` });
     res.status(201).json({ team: { _id: team._id, name: team.name, paid: true } });
   }
@@ -296,7 +297,7 @@ r.post("/tournaments/:slug/teams/:id/confirm", requireAuth, body(z.object({ proo
   }
   team.set({ paid: true, seed: spot.teamsCount, payment: { orderId: proof.orderId, provider: proof.provider, status: "paid" } });
   await team.save();
-  await award(req.user!.id, POINTS.tournament, `Registered ${team.name} for ${t.title}`, `tournament:${team._id}`);
+  if (String(t.organizer) !== req.user!.id) await award(req.user!.id, POINTS.tournament, `Registered ${team.name} for ${t.title}`, `tournament:${team._id}`);
   await notify([req.user!.id], { type: "tournament", emoji: t.emoji, title: `${team.name} is in!`, body: `Entry fee paid for ${t.title}. See you on ${t.startsAt.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" })}.`, link: `/tournaments/${t.slug}` });
   await notify([t.organizer], { type: "tournament", emoji: "📝", title: `New team: ${team.name}`, body: `${spot.teamsCount}/${spot.maxTeams} teams in ${t.title}`, link: "/host" });
   res.json({ team: { _id: team._id, name: team.name, paid: true } });
@@ -334,6 +335,9 @@ r.post(
   ),
   async (req, res) => {
     const { venueId, ...b } = req.body;
+    // a merchant can organise only once Nukkad has approved one of their listings
+    if (req.user!.role === "merchant" && !(await Business.exists({ owner: req.user!.id, ...PUBLIC_BIZ })))
+      throw new HttpError(403, "You can host tournaments once Nukkad has approved your listing.", "not_approved");
     if (b.entryFee > 0) requireOnlinePayments("Online payment isn't available yet. Set the entry fee to 0 and collect it at the venue.");
     let venue: { _id: Types.ObjectId; name: string; area: string; city?: string | null } | null = null;
     if (venueId) {
@@ -498,8 +502,9 @@ r.post(
 );
 
 r.post("/stalls/:id/book", requireAuth, requireRole("merchant", "admin"), body(z.object({ businessId: z.string() })), async (req, res) => {
-  const biz = await Business.findOne(req.user!.role === "admin" ? { _id: req.body.businessId } : { _id: req.body.businessId, owner: req.user!.id }, "name").lean();
+  const biz = await Business.findOne(req.user!.role === "admin" ? { _id: req.body.businessId } : { _id: req.body.businessId, owner: req.user!.id }, "name status").lean();
   if (!biz) throw new HttpError(403, "Pick one of your own businesses");
+  if (biz.status === "pending" || biz.status === "rejected") throw new HttpError(409, "Your listing is waiting for approval. You can book a stall once it's live.", "not_approved");
   const stall = await Stall.findById(req.params.id);
   if (!stall) throw notFound("Stall not found");
   if (stall.price > 0) requireOnlinePayments("Online payment isn't available yet, so paid stalls can't be booked here. Please contact the organiser.");

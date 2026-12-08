@@ -27,6 +27,7 @@ const pointsSchema = new Schema(
   },
   { timestamps: true }
 );
+pointsSchema.index({ user: 1, createdAt: -1 }); // daily cap
 export const PointsEntry = mongoose.model("PointsEntry", pointsSchema);
 
 /* ---------------- Creators (local food bloggers / influencers) ---------------- */

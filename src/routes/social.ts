@@ -106,6 +106,7 @@ r.post(
   async (req, res) => {
     const biz = await Business.findOne(req.user!.role === "admin" ? { _id: req.body.businessId } : { _id: req.body.businessId, owner: req.user!.id });
     if (!biz) throw notFound("Business not found");
+    if (biz.status === "pending" || biz.status === "rejected") throw new HttpError(409, "Your listing is waiting for approval. You can hire creators once it's live.", "not_approved");
     const creator = await Creator.findById(req.body.creatorId);
     if (!creator) throw notFound("Creator not found");
     // inactive until the creator accepts

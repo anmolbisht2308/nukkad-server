@@ -176,7 +176,8 @@ r.post("/redeem", body(z.object({ code: z.string().trim().toUpperCase().length(6
   const done = await Claim.updateOne({ _id: claim._id, status: "claimed" }, { $set: { status: "redeemed", redeemedAt: new Date() } });
   if (!done.modifiedCount) throw new HttpError(409, "Already used");
   await Deal.updateOne({ _id: (claim.deal as unknown as { _id: unknown })._id }, { $inc: { redeemedCount: 1 } });
-  await award(claim.user, POINTS.redeem, `Redeemed at ${biz.name}`, `redeem:${claim._id}`);
+  // no points for redeeming at your own business
+  if (String(claim.user) !== String(biz.owner)) await award(claim.user, POINTS.redeem, `Redeemed at ${biz.name}`, `redeem:${claim._id}`);
   res.json({ ok: true, deal: claim.deal, business: biz.name });
 });
 
