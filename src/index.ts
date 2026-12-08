@@ -5,6 +5,7 @@ import morgan from "morgan";
 import mongoose from "mongoose";
 import { config } from "./config.js";
 import { errorHandler } from "./lib/http.js";
+import { rateLimit } from "./lib/rateLimit.js";
 import { openingAlerts, startJobs } from "./lib/jobs.js";
 import { timingSafeEqual } from "node:crypto";
 import path from "node:path";
@@ -19,7 +20,7 @@ import admin from "./routes/admin.js";
 
 const app = express();
 app.disable("x-powered-by");
-app.set("trust proxy", true); // behind Cloud Run / load balancer
+app.set("trust proxy", 1); // one hop: Google's front end. req.ip can't be faked with X-Forwarded-For
 app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } })); // lets the web app show uploaded photos
 app.use(cors({ origin: config.webOrigin }));
 const smallJson = express.json({ limit: "100kb" });
@@ -42,6 +43,15 @@ app.post("/internal/jobs", async (req, res) => {
   await openingAlerts();
   res.json({ ok: true });
 });
+/* Per-IP limits. Generous, because many phones share one mobile-network IP in India. */
+const MIN = 60_000;
+const isWrite = (m: string) => m === "POST" || m === "PATCH" || m === "PUT" || m === "DELETE";
+const writes = rateLimit({ windowMs: 10 * MIN, max: 300 });
+app.use("/api", (req, res, next) => (isWrite(req.method) ? writes(req, res, next) : next()));
+app.post("/api/auth/otp", rateLimit({ windowMs: 10 * MIN, max: 15, message: "Too many login codes from this network. Please wait a few minutes." }));
+const authWrites = rateLimit({ windowMs: 10 * MIN, max: 40, message: "Too many login attempts from this network. Please wait a few minutes." });
+app.use("/api/auth", (req, res, next) => (req.method === "POST" ? authWrites(req, res, next) : next()));
+app.post("/api/waitlist", rateLimit({ windowMs: 60 * MIN, max: 10 }));
 app.use("/api/auth", auth);
 app.use("/api/merchant", merchant);
 app.use("/api/play", play); // Phase 2: venues, slots, bookings, open games

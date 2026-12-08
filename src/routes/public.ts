@@ -378,9 +378,10 @@ r.post(
   ),
   async (req, res) => {
     const phone = normalizePhone(req.body.phone);
-    await Waitlist.updateOne({ phone }, { $set: { ...req.body, phone } }, { upsert: true });
+    // first sign-up wins: nobody can overwrite someone else's name or role by re-sending their number
+    const r2 = await Waitlist.updateOne({ phone }, { $setOnInsert: { ...req.body, phone } }, { upsert: true });
     const position = await Waitlist.countDocuments();
-    res.status(201).json({ ok: true, position });
+    res.status(r2.upsertedCount ? 201 : 200).json({ ok: true, position, ...(r2.upsertedCount ? {} : { already: true }) });
   }
 );
 

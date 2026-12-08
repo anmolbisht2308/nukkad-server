@@ -18,6 +18,8 @@ export const config = {
   /** Google Identity Services OAuth client ID. Unset = "Continue with Google" is off. */
   googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() || undefined,
   isProd,
+  /** Per-IP rate limits: on in production, off locally; RATE_LIMIT=on|off overrides. */
+  rateLimit: process.env.RATE_LIMIT ? process.env.RATE_LIMIT !== "off" : isProd,
   /** Cloud Run sets K_SERVICE; there the scheduler drives jobs instead of setInterval. */
   onCloudRun: !!process.env.K_SERVICE,
   jobsSecret: process.env.JOBS_SECRET,
