@@ -17,17 +17,21 @@ import venue from "./routes/venue.js";
 import host from "./routes/host.js";
 import social from "./routes/social.js";
 import admin from "./routes/admin.js";
+import { collect, collectBody } from "./routes/collect.js";
 
 const app = express();
 app.disable("x-powered-by");
 app.set("trust proxy", 1); // one hop: Google's front end. req.ip can't be faked with X-Forwarded-For
 app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } })); // lets the web app show uploaded photos
 app.use(cors({ origin: config.webOrigin }));
+// anonymous web events: before the JSON parser and the request log, so it always answers 204 and logs no IPs
+app.post("/api/t", collectBody, collect);
 const smallJson = express.json({ limit: "100kb" });
 const photoJson = express.json({ limit: "4mb" }); // base64 photo uploads only
 app.use((req, res, next) => (req.path.endsWith("/photo") ? photoJson : smallJson)(req, res, next));
 app.use("/uploads", express.static(path.resolve("uploads"), { maxAge: "7d", index: false }));
-app.use(morgan(config.isProd ? "combined" : "dev"));
+// /api/t is skipped so visitors' IPs and the event volume stay out of the logs
+app.use(morgan(config.isProd ? "combined" : "dev", { skip: (req) => req.originalUrl.split("?")[0] === "/api/t" }));
 
 app.get("/health", (_req, res) => {
   res.json({ ok: true, db: mongoose.connection.readyState === 1 });
@@ -47,7 +51,7 @@ app.post("/internal/jobs", async (req, res) => {
 const MIN = 60_000;
 const isWrite = (m: string) => m === "POST" || m === "PATCH" || m === "PUT" || m === "DELETE";
 const writes = rateLimit({ windowMs: 10 * MIN, max: 300 });
-app.use("/api", (req, res, next) => (isWrite(req.method) ? writes(req, res, next) : next()));
+app.use("/api", (req, res, next) => (isWrite(req.method) && req.path !== "/t" ? writes(req, res, next) : next()));
 app.post("/api/auth/otp", rateLimit({ windowMs: 10 * MIN, max: 15, message: "Too many login codes from this network. Please wait a few minutes." }));
 const authWrites = rateLimit({ windowMs: 10 * MIN, max: 40, message: "Too many login attempts from this network. Please wait a few minutes." });
 app.use("/api/auth", (req, res, next) => (req.method === "POST" ? authWrites(req, res, next) : next()));
