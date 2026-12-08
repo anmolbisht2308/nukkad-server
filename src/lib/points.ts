@@ -49,3 +49,21 @@ export async function award(user: string | Types.ObjectId, amount: number, reaso
   await notify([user], { type: "points", emoji: "🪙", title: `+${amt} Nukkad Points`, body: reason, link: "/me" });
   return true;
 }
+
+/**
+ * Take back the points an action earned (e.g. a booking that's cancelled). Idempotent: the ledger gets one
+ * "<key>:revoked" entry, so a second cancel does nothing, and the same key can't earn again afterwards.
+ */
+export async function revoke(key: string, reason: string) {
+  const entry = await PointsEntry.findOne({ key }, "user amount").lean();
+  if (!entry || entry.amount <= 0) return false;
+  try {
+    await PointsEntry.create({ user: entry.user, amount: -entry.amount, reason, key: `${key}:revoked` });
+  } catch (e) {
+    if ((e as { code?: number }).code === 11000) return false; // already taken back
+    throw e;
+  }
+  await User.updateOne({ _id: entry.user }, { $inc: { points: -entry.amount } });
+  await notify([entry.user], { type: "points", emoji: "↩️", title: `−${entry.amount} Nukkad Points`, body: reason, link: "/me" });
+  return true;
+}

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { body, HttpError, notFound, parseQuery } from "../lib/http.js";
 import { notify } from "../lib/notify.js";
 import { createOrder, PAYMENTS_OFF, requireOnlinePayments, verifyPayment } from "../lib/payments.js";
-import { award, ownsBusiness, POINTS } from "../lib/points.js";
+import { award, ownsBusiness, POINTS, revoke } from "../lib/points.js";
 import { optionalAuth, requireAuth } from "../middleware/auth.js";
 import { Business, PUBLIC_BIZ, User } from "../models/index.js";
 import { Booking, Court, OpenGame, SlotLock, SPORTS } from "../models/play.js";
@@ -270,9 +270,13 @@ r.post("/bookings/:id/cancel", requireAuth, async (req, res) => {
   if (booking.payment?.status === "paid") booking.set("payment.status", "refund_due");
   await booking.save();
   await releaseSlots(booking._id);
+  await revoke(`booking:${booking._id}`, "Booking cancelled");
   if (booking.game) {
     const g = await OpenGame.findByIdAndUpdate(booking.game, { $set: { status: "cancelled" } });
-    if (g?.players.length) await notify(g.players, { type: "game", emoji: "😕", title: "Open game cancelled", body: "The host cancelled the booking.", link: "/play" });
+    if (g?.players.length) {
+      await notify(g.players, { type: "game", emoji: "😕", title: "Open game cancelled", body: "The host cancelled the booking.", link: "/play" });
+      for (const p of g.players) await revoke(`game:${g._id}:${p}`, "Open game cancelled");
+    }
   }
   res.json({ booking });
 });
@@ -359,6 +363,7 @@ r.post("/games/:id/join", requireAuth, async (req, res) => {
   // leave
   const left = await OpenGame.updateOne({ _id: game._id, players: uid }, { $pull: { players: uid }, $set: { status: "open" } });
   if (left.modifiedCount) {
+    await revoke(`game:${game._id}:${uid}`, "Left an open game");
     res.json({ joined: false });
     return;
   }

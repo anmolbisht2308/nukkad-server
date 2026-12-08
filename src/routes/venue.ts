@@ -2,7 +2,7 @@ import { Router } from "express";
 import type { Types } from "mongoose";
 import { z } from "zod";
 import { body, HttpError, notFound, parseQuery } from "../lib/http.js";
-import { award, ownsBusiness, POINTS } from "../lib/points.js";
+import { award, ownsBusiness, POINTS, revoke } from "../lib/points.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import { Business } from "../models/index.js";
 import { Booking, Court, SlotLock, SPORTS } from "../models/play.js";
@@ -188,6 +188,9 @@ r.patch(
     if (req.body.status === "cancelled" && booking.payment?.status === "paid" && booking.payment.mode === "online") booking.set("payment.status", "refund_due");
     await booking.save();
     if (req.body.status === "cancelled") await releaseSlots(booking._id);
+    // a booking that earned points and then didn't happen gives them back
+    if (req.body.status === "cancelled" || req.body.status === "no_show")
+      await revoke(`booking:${booking._id}`, req.body.status === "cancelled" ? "Booking cancelled" : "Marked as a no-show");
     if (req.body.status === "completed" && booking.user && !(await ownsBusiness(booking.user, booking.business)))
       await award(booking.user, Math.max(1, Math.floor(booking.amount / 100)) * POINTS.booking_per_100, "Played at a venue", `booking:${booking._id}`);
     res.json({ booking });
