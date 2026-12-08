@@ -67,6 +67,32 @@ export function checkHours(court: { openHour: number; closeHour: number }, start
     throw new HttpError(400, `Open ${court.openHour}:00 to ${court.closeHour}:00 only`);
 }
 
+/* Fair-use limits, so one player can't block a venue's calendar. */
+export const MAX_UPCOMING_VENUE_BOOKINGS = 3; // pay-at-venue bookings not yet played, across all venues
+export const MAX_HOURS_PER_VENUE_DAY = 2; // court-hours one player can hold at one venue on one day
+
+/** Checked after the booking is written (it counts itself), so parallel requests can't slip past. */
+async function checkBookingLimits(b: { user?: Types.ObjectId | null; business: Types.ObjectId; date: string; payment?: { mode?: string | null } | null }) {
+  const [day] = await Booking.aggregate<{ hours: number }>([
+    { $match: { user: b.user, business: b.business, date: b.date, source: "app", status: { $in: ["pending", "confirmed", "completed", "no_show"] } } },
+    { $group: { _id: null, hours: { $sum: "$hours" } } },
+  ]);
+  if ((day?.hours ?? 0) > MAX_HOURS_PER_VENUE_DAY)
+    throw new HttpError(409, `You can book up to ${MAX_HOURS_PER_VENUE_DAY} court-hours a day at one venue.`, "booking_limit");
+  if (b.payment?.mode !== "venue") return;
+  const today = istToday();
+  const nowHour = new Date(Date.now() + IST).getUTCHours();
+  const upcoming = await Booking.countDocuments({
+    user: b.user,
+    source: "app",
+    status: "confirmed",
+    "payment.mode": "venue",
+    $or: [{ date: { $gt: today } }, { date: today, $expr: { $gt: [{ $add: ["$startHour", "$hours"] }, nowHour] } }],
+  });
+  if (upcoming > MAX_UPCOMING_VENUE_BOOKINGS)
+    throw new HttpError(409, `You already have ${MAX_UPCOMING_VENUE_BOOKINGS} upcoming pay-at-venue bookings. Play or cancel one first.`, "booking_limit");
+}
+
 const venueFields = "slug name emoji theme area address location hours tagline rating followersCount kind";
 
 /* ---------------- Venues ---------------- */
@@ -141,6 +167,7 @@ r.post(
     if (!court) throw notFound("Court not found");
     checkHours(court, startHour, hours);
     if (slotStart(date, startHour).getTime() <= Date.now()) throw new HttpError(400, "That time has already passed");
+    if (hours > MAX_HOURS_PER_VENUE_DAY) throw new HttpError(400, `You can book up to ${MAX_HOURS_PER_VENUE_DAY} court-hours a day at one venue.`, "booking_limit");
 
     const user = await User.findById(req.user!.id, "name phone contactPhone").lean();
     const amount = priceForRange(court, startHour, hours);
@@ -160,6 +187,7 @@ r.post(
       participants: [{ name: user?.name || "You", phone: user?.phone ?? user?.contactPhone ?? undefined, share, paid: false, user: req.user!.id }, ...split.map((p: { name: string; phone?: string }) => ({ ...p, share, paid: false }))],
     });
     try {
+      await checkBookingLimits(booking);
       await lockSlots(booking._id, court._id, date, startHour, hours);
     } catch (e) {
       await booking.deleteOne();

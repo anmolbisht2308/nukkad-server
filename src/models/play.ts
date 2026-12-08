@@ -55,6 +55,7 @@ const bookingSchema = new Schema(
   },
   { timestamps: true }
 );
+bookingSchema.index({ user: 1, date: 1 }); // per-player booking limits
 export const Booking = mongoose.model("Booking", bookingSchema);
 
 /* ---------------- SlotLock: one row per court-hour; the unique index makes double booking impossible ---------------- */
