@@ -1,5 +1,6 @@
 import { Business } from "../models/index.js";
 import { SlotLock } from "../models/play.js";
+import { weeklyDigest } from "./weekly.js";
 import { notify } from "./notify.js";
 
 /* Background jobs. Locally they run in-process every 5 minutes. On Cloud Run (which pauses idle
@@ -35,6 +36,9 @@ export async function cleanup() {
 export async function runJobs() {
   await openingAlerts();
   await cleanup();
+  // Monday 09:00 IST digest and Wednesday finalise of last week's numbers (in-app, to admins).
+  // Its own try: a slow or failing report must never stop the opening alerts above.
+  await weeklyDigest().catch((e) => console.error("[jobs] weeklyDigest", e));
 }
 
 export function startJobs() {
