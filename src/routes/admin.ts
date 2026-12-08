@@ -5,6 +5,7 @@ import { requireAuth, requireRole } from "../middleware/auth.js";
 import { Business, Review, User } from "../models/index.js";
 import { notify } from "../lib/notify.js";
 import { track } from "../models/analytics.js";
+import { getWeekly, isMonday } from "../lib/weekly.js";
 
 /* Nukkad staff: approve self-listed businesses before they show up in the city. */
 const r = Router();
@@ -49,6 +50,20 @@ r.delete("/reviews/:id", async (req, res) => {
   const [agg] = await Review.aggregate([{ $match: { business: review.business } }, { $group: { _id: null, avg: { $avg: "$rating" }, count: { $sum: 1 } } }]);
   await Business.updateOne({ _id: review.business }, { $set: { rating: { avg: agg ? Math.round(agg.avg * 10) / 10 : 0, count: agg?.count ?? 0 } } });
   res.json({ ok: true });
+});
+
+/** Weekly numbers (docs/launch/analytics.md section 9.1). ?week=<Monday YYYY-MM-DD> (default: last full
+    week), ?city=bareilly, ?fresh=1 to recompute instead of reading the final snapshot. */
+r.get("/weekly", async (req, res) => {
+  const q = parseQuery(
+    z.object({
+      week: z.string().refine(isMonday, "week must be a Monday, YYYY-MM-DD").optional(),
+      city: z.string().trim().max(40).default("bareilly"),
+      fresh: z.enum(["1", "true", "0", "false"]).optional(),
+    }),
+    req.query
+  );
+  res.json(await getWeekly({ city: q.city, week: q.week, fresh: q.fresh === "1" || q.fresh === "true" }));
 });
 
 r.get("/overview", async (_req, res) => {
