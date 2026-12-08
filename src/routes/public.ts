@@ -12,6 +12,7 @@ import { award, POINTS } from "../lib/points.js";
 import { notify } from "../lib/notify.js";
 import { CITIES } from "../lib/cities.js";
 import { checkPinStrength, hashPin, pinSchema } from "../lib/pin.js";
+import { track } from "../models/analytics.js";
 
 const r = Router();
 const couponCode = customAlphabet("ABCDEFGHJKLMNPQRSTUVWXYZ23456789", 6);
@@ -97,16 +98,18 @@ r.get("/businesses/:slug", optionalAuth, async (req, res) => {
 });
 
 r.post("/businesses/:slug/follow", requireAuth, async (req, res) => {
-  const b = await Business.findOne({ slug: req.params.slug, ...PUBLIC_BIZ }, "_id");
+  const b = await Business.findOne({ slug: req.params.slug, ...PUBLIC_BIZ }, "_id city");
   if (!b) throw notFound("Business not found");
   const added = await User.updateOne({ _id: req.user!.id, follows: { $ne: b._id } }, { $push: { follows: b._id } });
   if (added.modifiedCount) {
     await Business.updateOne({ _id: b._id }, { $inc: { followersCount: 1 } });
+    await track("follow", { user: req.user!.id, bizId: b._id, city: b.city });
     res.json({ following: true });
     return;
   }
-  await User.updateOne({ _id: req.user!.id }, { $pull: { follows: b._id } });
+  const removed = await User.updateOne({ _id: req.user!.id }, { $pull: { follows: b._id } });
   await Business.updateOne({ _id: b._id, followersCount: { $gt: 0 } }, { $inc: { followersCount: -1 } });
+  if (removed.modifiedCount) await track("unfollow", { user: req.user!.id, bizId: b._id, city: b.city });
   res.json({ following: false });
 });
 
@@ -115,6 +118,10 @@ r.post("/businesses/:slug/notify", requireAuth, async (req, res) => {
     { slug: req.params.slug, ...PUBLIC_BIZ, "opening.status": "coming_soon", "opening.notifyList": { $ne: req.user!.id } },
     { $push: { "opening.notifyList": req.user!.id }, $inc: { "opening.notifyCount": 1 } }
   );
+  if (upd.modifiedCount) {
+    const b = await Business.findOne({ slug: req.params.slug }, "_id city").lean();
+    if (b) await track("notify_me", { user: req.user!.id, bizId: b._id, city: b.city });
+  }
   res.json({ notified: true, added: upd.modifiedCount > 0 });
 });
 
@@ -273,6 +280,7 @@ r.post(
     if (user.role === "user") user.role = "merchant";
     await user.save();
 
+    await track("listing_submitted", { user: user._id, bizId: b._id, city: b.city, props: { kind: b.kind } });
     const admins = (await User.find({ role: "admin" }, "_id").lean()).map((a) => a._id);
     await notify(admins, { type: "listing", emoji: "🆕", title: `New listing to review: ${b.name}`, body: `${b.area}, ${city.name}`, link: "/admin" });
     res.status(201).json({ business: b, token: signToken({ id: String(user._id), role: user.role as "merchant" }) });

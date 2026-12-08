@@ -6,6 +6,7 @@ import { Business, Claim, Deal, Review, User } from "../models/index.js";
 import { notify } from "../lib/notify.js";
 import { award, POINTS } from "../lib/points.js";
 import { savePublicFile } from "../lib/storage.js";
+import { track } from "../models/analytics.js";
 
 const followersOf = async (businessId: unknown) => {
   const filter: Record<string, unknown> = { follows: businessId };
@@ -49,6 +50,7 @@ r.post(
       updatedAt: new Date(),
     });
     await b.save();
+    await track("live_start", { user: req.user!.id, bizId: b._id, city: b.city, props: { hours, until: b.live?.until } });
     await notify(await followersOf(b._id), { type: "truck_live", emoji: b.emoji, title: `${b.name} is live now`, body: `📍 ${spot} · serving for ${hours}h`, link: `/b/${b.slug}` });
     res.json({ live: b.live });
   }
@@ -56,9 +58,12 @@ r.post(
 
 r.delete("/businesses/:id/live", async (req, res) => {
   const b = await owned(String(req.params.id), req.user!.id, req.user!.role);
+  const wasLive = !!(b.live?.isLive && b.live.until && b.live.until > new Date());
   b.set("live.isLive", false);
   b.set("live.updatedAt", new Date());
   await b.save();
+  // only a real early stop ends a session (a stop after "until" adds nothing to truck-hours)
+  if (wasLive) await track("live_stop", { user: req.user!.id, bizId: b._id, city: b.city });
   res.json({ live: b.live });
 });
 
@@ -168,13 +173,27 @@ r.post("/businesses/:id/photo", body(z.object({ dataUrl: z.string().max(4_200_00
 /** Shop counter scans/enters the customer's code. */
 r.post("/redeem", body(z.object({ code: z.string().trim().toUpperCase().length(6) })), async (req, res) => {
   const claim = await Claim.findOne({ code: req.body.code }).populate("deal", "title endsAt").populate("business", "name owner");
-  if (!claim) throw new HttpError(404, "Code not found");
+  // counter friction for the weekly numbers (the code itself is never stored)
+  const refused = (reason: "not_found" | "other_business" | "already_used") => track("redeem_refused", { user: req.user!.id, props: { reason } });
+  if (!claim) {
+    await refused("not_found");
+    throw new HttpError(404, "Code not found");
+  }
   const biz = claim.business as unknown as { _id: unknown; name: string; owner?: unknown };
-  if (req.user!.role !== "admin" && String(biz.owner) !== req.user!.id) throw new HttpError(403, "This code belongs to another business");
-  if (claim.status === "redeemed") throw new HttpError(409, `Already used on ${claim.redeemedAt?.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}`);
+  if (req.user!.role !== "admin" && String(biz.owner) !== req.user!.id) {
+    await refused("other_business");
+    throw new HttpError(403, "This code belongs to another business");
+  }
+  if (claim.status === "redeemed") {
+    await refused("already_used");
+    throw new HttpError(409, `Already used on ${claim.redeemedAt?.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}`);
+  }
 
   const done = await Claim.updateOne({ _id: claim._id, status: "claimed" }, { $set: { status: "redeemed", redeemedAt: new Date() } });
-  if (!done.modifiedCount) throw new HttpError(409, "Already used");
+  if (!done.modifiedCount) {
+    await refused("already_used");
+    throw new HttpError(409, "Already used");
+  }
   await Deal.updateOne({ _id: (claim.deal as unknown as { _id: unknown })._id }, { $inc: { redeemedCount: 1 } });
   // no points for redeeming at your own business
   if (String(claim.user) !== String(biz.owner)) await award(claim.user, POINTS.redeem, `Redeemed at ${biz.name}`, `redeem:${claim._id}`);

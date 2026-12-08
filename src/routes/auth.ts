@@ -9,6 +9,8 @@ import { Otp, OtpSend, User } from "../models/index.js";
 import { sendOtpSms } from "../lib/sms.js";
 import { verifyGoogleCredential } from "../lib/google.js";
 import { onlinePayments } from "../lib/payments.js";
+import { acqField, cleanAcq } from "../lib/acq.js";
+import { track } from "../models/analytics.js";
 import { checkPinStrength, hashPin, pinMatches, pinSchema } from "../lib/pin.js";
 
 const r = Router();
@@ -120,7 +122,7 @@ export async function pinStep(existing: { _id: Types.ObjectId; role?: string | n
 
 r.post(
   "/verify",
-  body(z.object({ phone: z.string(), code: z.string().length(6), name: z.string().trim().max(60).optional(), pin: z.string().max(6).optional() })),
+  body(z.object({ phone: z.string(), code: z.string().length(6), name: z.string().trim().max(60).optional(), pin: z.string().max(6).optional(), acq: acqField })),
   async (req, res) => {
     const phone = normalizePhone(req.body.phone);
     // count the try before comparing, atomically, so parallel guesses share the same 5 tries
@@ -137,11 +139,13 @@ r.post(
     await pinStep(existing, req.body.pin);
     await otp.deleteOne();
 
+    const acq = existing ? undefined : cleanAcq(req.body.acq);
     const user = await User.findOneAndUpdate(
       { phone },
-      { $setOnInsert: { phone }, ...(req.body.name ? { $set: { name: req.body.name } } : {}) },
+      { $setOnInsert: { phone, ...(acq ? { acq } : {}) }, ...(req.body.name ? { $set: { name: req.body.name } } : {}) },
       { upsert: true, returnDocument: "after" }
     );
+    if (!existing) await track("signup", { user: user._id, city: user.city, props: { source: acq?.source, medium: acq?.medium, campaign: acq?.campaign, method: "otp" } });
     const token = signToken({ id: String(user._id), role: user.role as "user" });
     res.json({ token, user: { id: user._id, phone: user.phone, name: user.name, role: user.role, hasPin: !!existing?.pinHash } });
   }
@@ -153,17 +157,18 @@ r.post(
  */
 r.post(
   "/google",
-  body(z.object({ credential: z.string().min(20).max(4096), pin: z.string().max(6).optional(), name: z.string().trim().max(60).optional() })),
+  body(z.object({ credential: z.string().min(20).max(4096), pin: z.string().max(6).optional(), name: z.string().trim().max(60).optional(), acq: acqField })),
   async (req, res) => {
     const g = await verifyGoogleCredential(req.body.credential);
     const existing = await User.findOne({ googleSub: g.sub }, "+pinHash").lean();
     await pinStep(existing, req.body.pin);
 
     const name = req.body.name || g.name;
+    const acq = existing ? undefined : cleanAcq(req.body.acq);
     const upsert = () =>
       User.findOneAndUpdate(
         { googleSub: g.sub },
-        { $set: { email: g.email }, $setOnInsert: { googleSub: g.sub, ...(name ? { name } : {}) } },
+        { $set: { email: g.email }, $setOnInsert: { googleSub: g.sub, ...(name ? { name } : {}), ...(acq ? { acq } : {}) } },
         { upsert: true, returnDocument: "after" }
       );
     // two first logins at once: the unique index lets one insert, the other finds it
@@ -171,6 +176,7 @@ r.post(
       if ((e as { code?: number }).code === 11000) return upsert();
       throw e;
     });
+    if (!existing) await track("signup", { user: user._id, city: user.city, props: { source: acq?.source, medium: acq?.medium, campaign: acq?.campaign, method: "google" } });
     const token = signToken({ id: String(user._id), role: user.role as "user" });
     res.json({ token, user: { id: user._id, phone: user.phone, name: user.name, role: user.role, hasPin: !!existing?.pinHash } });
   }

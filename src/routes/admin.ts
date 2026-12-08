@@ -4,6 +4,7 @@ import { body, notFound, parseQuery } from "../lib/http.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import { Business, Review, User } from "../models/index.js";
 import { notify } from "../lib/notify.js";
+import { track } from "../models/analytics.js";
 
 /* Nukkad staff: approve self-listed businesses before they show up in the city. */
 const r = Router();
@@ -20,8 +21,13 @@ r.get("/businesses", async (req, res) => {
 });
 
 r.post("/businesses/:id/approve", async (req, res) => {
-  const b = await Business.findByIdAndUpdate(req.params.id, { $set: { status: "live", verified: true }, $unset: { reviewNote: 1 } }, { returnDocument: "after" });
+  const b = await Business.findByIdAndUpdate(
+    req.params.id,
+    { $set: { status: "live", verified: true }, $unset: { reviewNote: 1 }, $min: { approvedAt: new Date() } },
+    { returnDocument: "after" }
+  );
   if (!b) throw notFound("Business not found");
+  await track("listing_approved", { user: req.user!.id, bizId: b._id, city: b.city });
   if (b.owner)
     await notify([b.owner], { type: "listing", emoji: "🎉", title: `${b.name} is live on Nukkad`, body: "Add a cover photo and your first deal to get customers in.", link: "/merchant" });
   res.json({ business: b });
@@ -30,6 +36,7 @@ r.post("/businesses/:id/approve", async (req, res) => {
 r.post("/businesses/:id/reject", body(z.object({ reason: z.string().trim().min(3).max(200) })), async (req, res) => {
   const b = await Business.findByIdAndUpdate(req.params.id, { $set: { status: "rejected", reviewNote: req.body.reason } }, { returnDocument: "after" });
   if (!b) throw notFound("Business not found");
+  await track("listing_rejected", { user: req.user!.id, bizId: b._id, city: b.city }); // the reason is not copied
   if (b.owner)
     await notify([b.owner], { type: "listing", emoji: "✏️", title: `${b.name} needs a change before it goes live`, body: req.body.reason, link: "/merchant" });
   res.json({ business: b });

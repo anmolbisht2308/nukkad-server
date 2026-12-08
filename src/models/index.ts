@@ -77,6 +77,7 @@ const businessSchema = new Schema(
     hours: String,
     owner: { type: Schema.Types.ObjectId, ref: "User", index: true },
     verified: { type: Boolean, default: false },
+    approvedAt: Date, // first time an admin approved it (kept on re-approval)
     // Self-listed businesses wait for a Nukkad admin. Listings made before this field existed have none and count as live.
     status: { type: String, enum: ["pending", "live", "rejected"], default: "live", index: true },
     reviewNote: String, // why a listing was sent back
