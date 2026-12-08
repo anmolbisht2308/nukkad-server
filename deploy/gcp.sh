@@ -4,7 +4,8 @@
 #   PROJECT_ID=nukkad-prod MONGO_URI='mongodb+srv://...' ./deploy/gcp.sh
 #
 # Optional env: REGION (asia-south1), SERVICE (nukkad-api), WEB_ORIGIN (comma-separated frontend URLs),
-#               OTP_DEV_MODE (true = login codes shown on screen; set false once SMS is set up).
+#               OTP_DEV_MODE (default false; "true" shows login codes on screen, so anyone can log in as any
+#               number: only for a private demo).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # private values (PROJECT_ID, MONGO_URI, ...) can live in deploy/.env.deploy, which git ignores
@@ -14,7 +15,7 @@ if [ -f deploy/.env.deploy ]; then set -a; . deploy/.env.deploy; set +a; fi
 REGION="${REGION:-asia-south1}"
 SERVICE="${SERVICE:-nukkad-api}"
 WEB_ORIGIN="${WEB_ORIGIN:-http://localhost:3200}"
-OTP_DEV_MODE="${OTP_DEV_MODE:-true}"
+OTP_DEV_MODE="${OTP_DEV_MODE:-false}" # the API also treats a missing value as false in production
 BUCKET="${BUCKET:-${PROJECT_ID}-nukkad-uploads}"
 RUN_SA="${SERVICE}@${PROJECT_ID}.iam.gserviceaccount.com"
 

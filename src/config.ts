@@ -4,13 +4,18 @@ const required = (k: string, fallback?: string) => {
   return v;
 };
 
+const isProd = process.env.NODE_ENV === "production";
+
 export const config = {
   port: Number(process.env.PORT ?? 4000),
   mongoUri: required("MONGO_URI", "mongodb://127.0.0.1:27017/nukkad"),
   jwtSecret: required("JWT_SECRET", "dev-secret"),
   webOrigin: (process.env.WEB_ORIGIN ?? "http://localhost:3200").split(","),
-  otpDevMode: process.env.OTP_DEV_MODE !== "false",
-  isProd: process.env.NODE_ENV === "production",
+  /** Login codes shown on screen instead of sent by SMS. Off in production unless OTP_DEV_MODE is exactly "true". */
+  otpDevMode: isProd ? process.env.OTP_DEV_MODE === "true" : process.env.OTP_DEV_MODE !== "false",
+  /** Real SMS login codes (MSG91) are set up. */
+  smsReady: !!(process.env.MSG91_AUTH_KEY && process.env.MSG91_TEMPLATE_ID),
+  isProd,
   /** Cloud Run sets K_SERVICE; there the scheduler drives jobs instead of setInterval. */
   onCloudRun: !!process.env.K_SERVICE,
   jobsSecret: process.env.JOBS_SECRET,

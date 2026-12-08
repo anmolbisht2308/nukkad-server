@@ -59,7 +59,7 @@ To load demo data into Atlas: `MONGO_URI='mongodb+srv://…' npx tsx src/seed.ts
 - **Payments:** `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` (`src/lib/payments.ts`, untested against Razorpay). Refunds are only flagged (`refund_due`); venue payouts not built.
 - **Push / WhatsApp** delivery of notifications (in-app only; hook in `src/lib/notify.ts`).
 - **Photos:** stored in Cloud Storage when `GCS_BUCKET` is set (the deploy script does this), `uploads/` locally.
-- **`OTP_DEV_MODE` is `true` by default in the deploy, so login codes are shown on screen and anyone can log in as any number. Fine for a private demo; set `OTP_DEV_MODE=false` once SMS works.**
+- **`OTP_DEV_MODE` is off in production unless it is exactly `true`** (the deploy passes `false` unless you set it). With it on, login codes are shown on screen and anyone can log in as any number: private demos only. `GET /api/auth/config` tells the web app which login methods are on.
 
 ```bash
 npm run build && npm start

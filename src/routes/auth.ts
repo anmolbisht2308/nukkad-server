@@ -19,7 +19,14 @@ const OTP_CAPS = [
   { ms: 60_000, max: 1, msg: "Please wait a minute before requesting another code" },
 ];
 
+/** Which login methods are switched on, so the web app shows only those. */
+r.get("/config", (_req, res) => {
+  res.set("cache-control", "public, max-age=300");
+  res.json({ otp: config.otpDevMode || config.smsReady, otpDemo: config.otpDevMode });
+});
+
 r.post("/otp", body(z.object({ phone: z.string() })), async (req, res) => {
+  if (!config.otpDevMode && !config.smsReady) throw new HttpError(503, "Phone login isn't available yet. Please use another way to log in.", "otp_off");
   const phone = normalizePhone(req.body.phone);
   // record first, then count (this request included): parallel requests can't slip past the cap
   const sent = await OtpSend.create({ phone });
@@ -36,7 +43,7 @@ r.post("/otp", body(z.object({ phone: z.string() })), async (req, res) => {
   await Otp.create({ phone, codeHash: hash(code), expiresAt: new Date(Date.now() + 5 * 60_000) });
 
   if (config.otpDevMode) {
-    console.log(`[otp] ${phone} → ${code}`);
+    if (!config.isProd) console.log(`[otp] ${phone} → ${code}`); // never log codes in production
     res.json({ sent: true, devCode: code });
     return;
   }
