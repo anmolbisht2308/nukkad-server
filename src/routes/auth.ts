@@ -8,6 +8,7 @@ import mongoose, { type Types } from "mongoose";
 import { Otp, OtpSend, User } from "../models/index.js";
 import { sendOtpSms } from "../lib/sms.js";
 import { verifyGoogleCredential } from "../lib/google.js";
+import { onlinePayments } from "../lib/payments.js";
 import { checkPinStrength, hashPin, pinMatches, pinSchema } from "../lib/pin.js";
 
 const r = Router();
@@ -28,6 +29,7 @@ r.get("/config", (_req, res) => {
     otpDemo: config.otpDevMode,
     google: !!config.googleClientId,
     ...(config.googleClientId ? { googleClientId: config.googleClientId } : {}),
+    onlinePayments, // false: hide "Pay online", offer pay at venue only
   });
 });
 

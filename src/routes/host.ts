@@ -3,7 +3,7 @@ import type { Types } from "mongoose";
 import { z } from "zod";
 import { body, HttpError, notFound, parseQuery } from "../lib/http.js";
 import { notify } from "../lib/notify.js";
-import { createOrder, verifyPayment } from "../lib/payments.js";
+import { createOrder, requireOnlinePayments, verifyPayment } from "../lib/payments.js";
 import { award, POINTS } from "../lib/points.js";
 import { optionalAuth, requireAuth, requireRole } from "../middleware/auth.js";
 import { Business, Event, PUBLIC_BIZ } from "../models/index.js";
@@ -223,6 +223,7 @@ r.post(
     if (t.status !== "registration" || (await Match.exists({ tournament: t._id }))) throw new HttpError(409, "Registrations are closed");
     if (t.teamsCount >= t.maxTeams) throw new HttpError(409, "All team spots are taken");
     if (req.body.players.length < t.teamSize) throw new HttpError(400, `Add at least ${t.teamSize} players`);
+    if (t.entryFee > 0) requireOnlinePayments("Online payment isn't available yet, so this paid entry can't be taken here. Please contact the organiser.");
 
     let team = await Team.findOne({ tournament: t._id, captain: req.user!.id });
     if (team?.paid) throw new HttpError(409, `You've already registered ${team.name}`);
@@ -333,6 +334,7 @@ r.post(
   ),
   async (req, res) => {
     const { venueId, ...b } = req.body;
+    if (b.entryFee > 0) requireOnlinePayments("Online payment isn't available yet. Set the entry fee to 0 and collect it at the venue.");
     let venue: { _id: Types.ObjectId; name: string; area: string; city?: string | null } | null = null;
     if (venueId) {
       venue = await Business.findOne({ _id: venueId, kind: "sports_venue", ...PUBLIC_BIZ }, "name area city").lean();
@@ -500,6 +502,7 @@ r.post("/stalls/:id/book", requireAuth, requireRole("merchant", "admin"), body(z
   if (!biz) throw new HttpError(403, "Pick one of your own businesses");
   const stall = await Stall.findById(req.params.id);
   if (!stall) throw notFound("Stall not found");
+  if (stall.price > 0) requireOnlinePayments("Online payment isn't available yet, so paid stalls can't be booked here. Please contact the organiser.");
   await releaseExpiredHolds(stall.event as Types.ObjectId);
   const dupe = await Stall.findOne({ event: stall.event, business: biz._id, status: { $in: ["held", "booked"] } }, "label status").lean();
   if (dupe?.status === "booked") throw new HttpError(409, `${biz.name} already has stall ${dupe.label}`);

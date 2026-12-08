@@ -3,7 +3,7 @@ import type { Types } from "mongoose";
 import { z } from "zod";
 import { body, HttpError, notFound, parseQuery } from "../lib/http.js";
 import { notify } from "../lib/notify.js";
-import { createOrder, verifyPayment } from "../lib/payments.js";
+import { createOrder, PAYMENTS_OFF, requireOnlinePayments, verifyPayment } from "../lib/payments.js";
 import { award, POINTS } from "../lib/points.js";
 import { optionalAuth, requireAuth } from "../middleware/auth.js";
 import { Business, PUBLIC_BIZ, User } from "../models/index.js";
@@ -135,6 +135,7 @@ r.post(
   ),
   async (req, res) => {
     const { courtId, date, startHour, hours, payMode, split } = req.body;
+    if (payMode === "online") requireOnlinePayments(PAYMENTS_OFF);
     await releaseStale();
     const court = await Court.findOne({ _id: courtId, active: true });
     if (!court) throw notFound("Court not found");
