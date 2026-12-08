@@ -20,7 +20,9 @@ const userSchema = new Schema(
     email: { type: String, trim: true, lowercase: true },
     // a phone number the player typed in (not verified); only used as the booking contact
     contactPhone: String,
-    role: { type: String, enum: ["user", "merchant", "organizer", "admin"], default: "user" },
+    // first-touch channel (UTM) the web app saw before sign-up; written once, for new accounts only
+    acq: { source: String, medium: String, campaign: String, content: String, landedAt: Date },
+    role:{ type: String, enum: ["user", "merchant", "organizer", "admin"], default: "user" },
     points: { type: Number, default: 0 },
     city: { type: String, default: "bareilly" },
     follows: [{ type: Schema.Types.ObjectId, ref: "Business" }],
