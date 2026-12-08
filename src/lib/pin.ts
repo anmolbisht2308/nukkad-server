@@ -4,12 +4,13 @@ import { z } from "zod";
 
 const scrypt = promisify(scryptCb) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>;
 
-/** 4–6 digits: easy to type at a busy counter, and the login code still has to be right too. */
-export const pinSchema = z.string().regex(/^\d{4,6}$/, "PIN must be 4 to 6 digits");
+/** New PINs are 6 digits. Older 4- and 5-digit PINs still work at login (the login check takes up to 6). */
+export const pinSchema = z.string().regex(/^\d{6}$/, "PIN must be 6 digits");
 
-const WEAK = new Set(["0000", "1111", "1234", "4321", "123456", "654321", "000000", "111111", "121212", "112233"]);
+const WEAK = new Set(["123456", "654321", "121212", "112233", "123123", "102030", "010203", "696969", "147258", "159753"]);
+const SEQUENCES = "0123456789012345 9876543210987654";
 export const checkPinStrength = (pin: string) => {
-  if (WEAK.has(pin) || /^(\d)\1+$/.test(pin)) return "Pick a PIN that's harder to guess";
+  if (WEAK.has(pin) || /^(\d)\1+$/.test(pin) || SEQUENCES.includes(pin)) return "Pick a PIN that's harder to guess";
   return null;
 };
 

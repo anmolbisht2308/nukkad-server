@@ -21,6 +21,10 @@ const userSchema = new Schema(
     // Business and staff accounts add a PIN on top of the login code (scrypt "salt:hash"), so knowing
     // the phone number alone is never enough to get into a shop's or an admin's account.
     pinHash: { type: String, select: false },
+    // Wrong-PIN guard. Lives on the account (not the login code), so asking for a new code never resets it.
+    // 5 wrong PINs lock the account for 30 minutes, every 5 after the 10th lock it for 24 hours.
+    pinFailures: { type: Number, default: 0, select: false },
+    pinLockedUntil: { type: Date, select: false },
   },
   { timestamps: true }
 );
@@ -35,6 +39,14 @@ const otpSchema = new Schema({
   expiresAt: { type: Date, required: true, index: { expires: 0 } },
 });
 export const Otp = mongoose.model("Otp", otpSchema);
+
+/* ---------------- OTP sends (one row per code sent; caps codes per number per hour and day) ---------------- */
+const otpSendSchema = new Schema({
+  phone: { type: String, required: true },
+  createdAt: { type: Date, default: () => new Date(), expires: 86_400 },
+});
+otpSendSchema.index({ phone: 1, createdAt: -1 });
+export const OtpSend = mongoose.model("OtpSend", otpSendSchema);
 
 /* ---------------- Business ---------------- */
 export const BUSINESS_KINDS = ["food_truck", "street_stall", "cafe", "restaurant", "bakery", "shop", "sports_venue"] as const;

@@ -4,17 +4,32 @@ import { z } from "zod";
 import { config } from "../config.js";
 import { body, HttpError, normalizePhone } from "../lib/http.js";
 import { requireAuth, signToken } from "../middleware/auth.js";
-import { Otp, User } from "../models/index.js";
+import mongoose, { type Types } from "mongoose";
+import { Otp, OtpSend, User } from "../models/index.js";
 import { sendOtpSms } from "../lib/sms.js";
 import { checkPinStrength, hashPin, pinMatches, pinSchema } from "../lib/pin.js";
 
 const r = Router();
 const hash = (code: string) => createHash("sha256").update(`${code}:${config.jwtSecret}`).digest("hex");
 
+/* Login-code caps per number (kept in Mongo, so they hold across Cloud Run instances). */
+const OTP_CAPS = [
+  { ms: 86_400_000, max: 10, msg: "Too many codes for this number today. Try again tomorrow." },
+  { ms: 3_600_000, max: 5, msg: "Too many codes for this number. Try again in an hour." },
+  { ms: 60_000, max: 1, msg: "Please wait a minute before requesting another code" },
+];
+
 r.post("/otp", body(z.object({ phone: z.string() })), async (req, res) => {
   const phone = normalizePhone(req.body.phone);
-  const recent = await Otp.countDocuments({ phone, expiresAt: { $gt: new Date(Date.now() + 4 * 60_000) } });
-  if (recent > 0) throw new HttpError(429, "Please wait a minute before requesting another code");
+  // record first, then count (this request included): parallel requests can't slip past the cap
+  const sent = await OtpSend.create({ phone });
+  for (const cap of OTP_CAPS) {
+    const n = await OtpSend.countDocuments({ phone, createdAt: { $gt: new Date(Date.now() - cap.ms) } });
+    if (n > cap.max) {
+      await sent.deleteOne();
+      throw new HttpError(429, cap.msg);
+    }
+  }
 
   const code = String(randomInt(100000, 1000000));
   await Otp.deleteMany({ phone });
@@ -29,34 +44,82 @@ r.post("/otp", body(z.object({ phone: z.string() })), async (req, res) => {
   res.json({ sent: true });
 });
 
+const LOCK_SHORT = 30 * 60_000;
+const LOCK_LONG = 24 * 3_600_000;
+const lockedMessage = (until: Date) =>
+  `Too many wrong PINs. Try again after ${until.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}.`;
+
+/**
+ * Check a PIN against the account, counting the try BEFORE comparing (one atomic write), so many guesses
+ * sent at once can't all see "0 used". Every 5th wrong PIN locks the account: 30 minutes, then 24 hours from
+ * the 10th on. The count lives on the user, so a new login code never resets it; only a right PIN does.
+ */
+export async function checkPin(userId: Types.ObjectId | string, pin: string, pinHash: string) {
+  const now = new Date();
+  const id = new mongoose.Types.ObjectId(String(userId));
+  const counted = await User.collection.findOneAndUpdate(
+    { _id: id, $or: [{ pinLockedUntil: { $exists: false } }, { pinLockedUntil: null }, { pinLockedUntil: { $lte: now } }] },
+    [
+      { $set: { pinFailures: { $add: [{ $ifNull: ["$pinFailures", 0] }, 1] } } },
+      {
+        $set: {
+          pinLockedUntil: {
+            $cond: [
+              { $eq: [{ $mod: ["$pinFailures", 5] }, 0] },
+              { $add: ["$$NOW", { $cond: [{ $gte: ["$pinFailures", 10] }, LOCK_LONG, LOCK_SHORT] }] },
+              "$pinLockedUntil",
+            ],
+          },
+        },
+      },
+    ],
+    { returnDocument: "after", projection: { pinFailures: 1, pinLockedUntil: 1 } }
+  );
+  if (!counted) {
+    const u = await User.findById(id, "+pinLockedUntil").lean();
+    throw new HttpError(429, lockedMessage(u?.pinLockedUntil ?? new Date(now.getTime() + LOCK_SHORT)), "pin_locked");
+  }
+  if (await pinMatches(pin, pinHash)) {
+    await User.updateOne({ _id: id }, { $set: { pinFailures: 0 }, $unset: { pinLockedUntil: 1 } });
+    return;
+  }
+  const lockedUntil = counted.pinLockedUntil as Date | undefined;
+  if (lockedUntil && lockedUntil > now) throw new HttpError(429, lockedMessage(lockedUntil), "pin_locked");
+  const left = 5 - ((counted.pinFailures as number) % 5);
+  throw new HttpError(401, `Wrong PIN. ${left} ${left === 1 ? "try" : "tries"} left before the account locks.`, "pin_required");
+}
+
+/**
+ * The PIN step every login method shares: business and staff accounts (and anyone who set a PIN) must
+ * give it after the first factor (login code or Google). A business/staff account with no PIN can't log in.
+ */
+export async function pinStep(existing: { _id: Types.ObjectId; role?: string | null; pinHash?: string | null } | null, pin?: string) {
+  if (!existing) return;
+  if (existing.role !== "user" && !existing.pinHash)
+    throw new HttpError(403, "This business account needs a PIN before it can log in. Contact Nukkad support.", "pin_missing");
+  if (existing.pinHash) {
+    if (!pin) throw new HttpError(401, "Enter your PIN", "pin_required");
+    await checkPin(existing._id, pin, existing.pinHash);
+  }
+}
+
 r.post(
   "/verify",
   body(z.object({ phone: z.string(), code: z.string().length(6), name: z.string().trim().max(60).optional(), pin: z.string().max(6).optional() })),
   async (req, res) => {
     const phone = normalizePhone(req.body.phone);
-    const otp = await Otp.findOne({ phone });
-    if (!otp || otp.expiresAt < new Date()) throw new HttpError(400, "Code expired, request a new one");
-    if (otp.attempts >= 5) throw new HttpError(429, "Too many attempts, request a new code");
-    if (otp.codeHash !== hash(req.body.code)) {
-      otp.attempts += 1;
-      await otp.save();
-      throw new HttpError(400, "Wrong code");
+    // count the try before comparing, atomically, so parallel guesses share the same 5 tries
+    const otp = await Otp.findOneAndUpdate({ phone, expiresAt: { $gt: new Date() }, attempts: { $lt: 5 } }, { $inc: { attempts: 1 } }, { returnDocument: "after" });
+    if (!otp) {
+      if (await Otp.exists({ phone, expiresAt: { $gt: new Date() } })) throw new HttpError(429, "Too many attempts, request a new code");
+      throw new HttpError(400, "Code expired, request a new one");
     }
+    if (otp.codeHash !== hash(req.body.code)) throw new HttpError(400, "Wrong code");
+    // a right code doesn't use up a try (the PIN step below has its own counter on the account)
+    await Otp.updateOne({ _id: otp._id }, { $inc: { attempts: -1 } });
 
-    // Accounts with a PIN (every business and staff account) need it as well. The code stays valid
-    // while they type it, and wrong PINs use up the same 5 attempts as wrong codes.
     const existing = await User.findOne({ phone }, "+pinHash").lean();
-    // a business or staff account with no PIN yet can't be opened with a code alone
-    if (existing && existing.role !== "user" && !existing.pinHash)
-      throw new HttpError(403, "This business account needs a PIN before it can log in. Contact Nukkad support.", "pin_missing");
-    if (existing?.pinHash) {
-      if (!req.body.pin) throw new HttpError(401, "Enter your PIN", "pin_required");
-      if (!(await pinMatches(req.body.pin, existing.pinHash))) {
-        otp.attempts += 1;
-        await otp.save();
-        throw new HttpError(401, otp.attempts >= 5 ? "Wrong PIN. Request a new code to try again" : "Wrong PIN", "pin_required");
-      }
-    }
+    await pinStep(existing, req.body.pin);
     await otp.deleteOne();
 
     const user = await User.findOneAndUpdate(
@@ -73,8 +136,12 @@ r.post(
 r.post("/pin", requireAuth, body(z.object({ pin: pinSchema, currentPin: z.string().max(6).optional() })), async (req, res) => {
   const user = await User.findById(req.user!.id, "+pinHash");
   if (!user) throw new HttpError(401, "Please log in");
-  if (user.pinHash && !(req.body.currentPin && (await pinMatches(req.body.currentPin, user.pinHash))))
-    throw new HttpError(403, "Your current PIN is wrong");
+  if (user.pinHash) {
+    if (!req.body.currentPin) throw new HttpError(403, "Enter your current PIN");
+    await checkPin(user._id, req.body.currentPin, user.pinHash).catch((e) => {
+      throw e instanceof HttpError && e.status === 401 ? new HttpError(403, "Your current PIN is wrong") : e;
+    });
+  }
   const weak = checkPinStrength(req.body.pin);
   if (weak) throw new HttpError(400, weak);
   user.pinHash = await hashPin(req.body.pin);
