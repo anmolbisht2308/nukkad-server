@@ -170,6 +170,9 @@ r.get("/events", async (req, res) => {
 
 r.post("/events/:slug/rsvp", requireAuth, async (req, res) => {
   const uid = req.user!.id;
+  const event = await Event.findOne({ slug: req.params.slug }, "startsAt endsAt").lean();
+  if (!event) throw notFound("Event not found");
+  if ((event.endsAt ?? event.startsAt).getTime() <= Date.now()) throw new HttpError(409, "This event has ended", "event_ended");
   const joined = await Event.updateOne(
     { slug: req.params.slug, attendees: { $ne: uid }, $expr: { $lt: ["$rsvpCount", "$capacity"] } },
     { $push: { attendees: uid }, $inc: { rsvpCount: 1 } }

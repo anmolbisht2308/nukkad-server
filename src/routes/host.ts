@@ -175,12 +175,22 @@ async function completeIfFinished(tournamentId: Types.ObjectId) {
 
 /* ================= public ================= */
 
+/** What the public sees: once the start time has passed, registration is closed and the tournament shows as live. */
+const publicTournament = <T extends { status: string; startsAt: Date }>(t: T) => {
+  const registrationOpen = t.status === "registration" && t.startsAt.getTime() > Date.now();
+  return { ...t, status: t.status === "registration" && !registrationOpen ? "live" : t.status, registrationOpen };
+};
+
 r.get("/tournaments", async (req, res) => {
   const q = parseQuery(z.object({ status: z.enum(["registration", "live", "completed"]).optional(), city: z.string().default("bareilly") }), req.query);
+  const now = new Date();
   const filter: Record<string, unknown> = { city: q.city };
-  if (q.status) filter.status = q.status;
+  // a tournament past its start no longer counts as taking registrations
+  if (q.status === "registration") Object.assign(filter, { status: "registration", startsAt: { $gt: now } });
+  else if (q.status === "live") filter.$or = [{ status: "live" }, { status: "registration", startsAt: { $lte: now } }];
+  else if (q.status) filter.status = q.status;
   const items = await Tournament.find(filter).sort({ status: 1, startsAt: 1 }).populate("venue", "slug name area").lean();
-  res.json({ items });
+  res.json({ items: items.map(publicTournament) });
 });
 
 r.get("/tournaments/:slug", optionalAuth, async (req, res) => {
@@ -198,7 +208,7 @@ r.get("/tournaments/:slug", optionalAuth, async (req, res) => {
   }
   const rounds = matches.length ? Math.max(...matches.map((m) => m.round)) : 0;
   res.json({
-    tournament: t,
+    tournament: publicTournament(t),
     teams: publicTeams,
     matches,
     rounds,
@@ -221,6 +231,7 @@ r.post(
     const t = await Tournament.findOne({ slug: req.params.slug });
     if (!t) throw notFound("Tournament not found");
     if (t.status !== "registration" || (await Match.exists({ tournament: t._id }))) throw new HttpError(409, "Registrations are closed");
+    if (t.startsAt.getTime() <= Date.now()) throw new HttpError(409, "Registrations closed: this tournament has started", "registration_closed");
     if (t.teamsCount >= t.maxTeams) throw new HttpError(409, "All team spots are taken");
     if (req.body.players.length < t.teamSize) throw new HttpError(400, `Add at least ${t.teamSize} players`);
     if (t.entryFee > 0) requireOnlinePayments("Online payment isn't available yet, so this paid entry can't be taken here. Please contact the organiser.");
@@ -283,7 +294,7 @@ r.post("/tournaments/:slug/teams/:id/confirm", requireAuth, body(z.object({ proo
     throw new HttpError(409, "Your payment is already being processed");
   }
   // atomically take a spot so we never exceed maxTeams
-  const closed = !!(await Match.exists({ tournament: t._id }));
+  const closed = t.startsAt.getTime() <= Date.now() || !!(await Match.exists({ tournament: t._id }));
   const spot = closed
     ? null
     : await Tournament.findOneAndUpdate(
@@ -507,6 +518,8 @@ r.post("/stalls/:id/book", requireAuth, requireRole("merchant", "admin"), body(z
   if (biz.status === "pending" || biz.status === "rejected") throw new HttpError(409, "Your listing is waiting for approval. You can book a stall once it's live.", "not_approved");
   const stall = await Stall.findById(req.params.id);
   if (!stall) throw notFound("Stall not found");
+  const event = await Event.findById(stall.event, "startsAt endsAt").lean();
+  if (!event || (event.endsAt ?? event.startsAt).getTime() <= Date.now()) throw new HttpError(409, "This event has ended", "event_ended");
   if (stall.price > 0) requireOnlinePayments("Online payment isn't available yet, so paid stalls can't be booked here. Please contact the organiser.");
   await releaseExpiredHolds(stall.event as Types.ObjectId);
   const dupe = await Stall.findOne({ event: stall.event, business: biz._id, status: { $in: ["held", "booked"] } }, "label status").lean();
